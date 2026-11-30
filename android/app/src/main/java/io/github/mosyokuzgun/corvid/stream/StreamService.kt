@@ -55,7 +55,7 @@ class StreamService : Service() {
             this, 1, Intent(this, StreamService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_live)
+            .setSmallIcon(R.drawable.ic_stat_corvid)
             .setContentTitle("Corvid'e yayın gönderiliyor")
             .setContentText("Durdurmak için dokunun ya da uygulamayı açın.")
             .setOngoing(true)

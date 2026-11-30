@@ -1,5 +1,6 @@
 package io.github.mosyokuzgun.corvid.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,6 +55,20 @@ fun LoginScreen(vm: AppViewModel) {
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // the app icon: the logo on its light tile
+        androidx.compose.foundation.layout.Box(
+            Modifier
+                .padding(top = 24.dp)
+                .size(88.dp)
+                .background(androidx.compose.ui.graphics.Color(0xFFECEEF1), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(io.github.mosyokuzgun.corvid.R.drawable.corvid_logo),
+                contentDescription = null,
+                modifier = Modifier.size(width = 66.dp, height = 43.dp),
+            )
+        }
         Text("Corvid", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
         Muted("Panelin adresi ve hesabınızla giriş yapın.")
         OutlinedTextField(

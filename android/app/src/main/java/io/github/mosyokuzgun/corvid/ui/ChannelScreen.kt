@@ -3,6 +3,14 @@ package io.github.mosyokuzgun.corvid.ui
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,7 +138,7 @@ fun Preview(url: String, playing: Boolean) {
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(vm: AppViewModel, channel: Channel, back: () -> Unit) {
+fun ChannelScreen(vm: AppViewModel, channel: Channel, back: () -> Unit, panel: (String) -> Unit) {
     val corvid = vm.corvid ?: return
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<ChannelStatus?>(null) }
@@ -186,6 +194,7 @@ fun ChannelScreen(vm: AppViewModel, channel: Channel, back: () -> Unit) {
         onDisconnect = { confirm = true },
         onRecord = { on -> act { corvid.setRecord(channel, on) } },
         onEgress = { e, on -> act { corvid.setEgress(e, on) } },
+        panel = panel,
     )
 
     if (confirm) {
@@ -218,6 +227,7 @@ fun ChannelBody(
     onDisconnect: () -> Unit,
     onRecord: (Boolean) -> Unit,
     onEgress: (Egress, Boolean) -> Unit,
+    panel: (String) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -302,7 +312,14 @@ fun ChannelBody(
                 Card {
                     SectionTitle("Yayın hedefleri")
                     s.egresses.forEach { e ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.clickable(enabled = canEdit) {
+                                val parts = e.egress.id.split(":")
+                                panel("/${channel.channelid}/publication/${parts.getOrNull(2)}/${parts.getOrNull(3)}")
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             Dot(egressColor(e.progress))
                             Column(Modifier.weight(1f)) {
                                 Text(e.egress.name)
@@ -319,7 +336,37 @@ fun ChannelBody(
                     }
                 }
             }
+
+            Card {
+                SectionTitle("Ayarlar")
+                if (canEdit) {
+                    Shortcut(Icons.Filled.Tune, "Kanal ayarları", "Kaynak, görüntü, ses, yedek ve kayıt") { panel("/${channel.channelid}/edit") }
+                    Shortcut(Icons.Filled.Add, "Yayın hedefi ekle", "YouTube, Facebook, Twitch ve diğerleri") { panel("/${channel.channelid}/publication") }
+                    Shortcut(Icons.Filled.Share, "Oynatıcı ve paylaşım", "Web oynatıcı, izleme kodları") { panel("/${channel.channelid}/publication/player") }
+                }
+                Shortcut(Icons.Filled.Timeline, "Durum ve olaylar", "Geçmiş, süreçler ve günlükler") { panel("/${channel.channelid}/status") }
+            }
         }
     }
 
+}
+
+@Composable
+fun Shortcut(icon: ImageVector, title: String, detail: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Muted(detail)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

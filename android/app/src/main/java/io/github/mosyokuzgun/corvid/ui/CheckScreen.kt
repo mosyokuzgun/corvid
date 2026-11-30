@@ -146,7 +146,7 @@ fun whenText(iso: String): String = try {
 }
 
 @Composable
-fun CheckScreen(vm: AppViewModel, padding: PaddingValues) {
+fun CheckScreen(vm: AppViewModel, padding: PaddingValues, panel: (String) -> Unit = {}) {
     val corvid = vm.corvid ?: return
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<TestStatus?>(null) }
@@ -181,11 +181,11 @@ fun CheckScreen(vm: AppViewModel, padding: PaddingValues) {
             running = false
         }
     }
-    CheckBody(status, missing, running, error, corvid.canEdit, padding, runNow)
+    CheckBody(status, missing, running, error, corvid.canEdit, padding, runNow, if (corvid.isAdmin) ({ panel("/settings/server") }) else null)
 }
 
 @Composable
-fun CheckBody(status: TestStatus?, missing: Boolean, running: Boolean, error: String, canEdit: Boolean, padding: PaddingValues, runNow: () -> Unit) {
+fun CheckBody(status: TestStatus?, missing: Boolean, running: Boolean, error: String, canEdit: Boolean, padding: PaddingValues, runNow: () -> Unit, schedule: (() -> Unit)? = null) {
     val last = status?.last
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -223,7 +223,9 @@ fun CheckBody(status: TestStatus?, missing: Boolean, running: Boolean, error: St
                             } else Text("Şimdi kontrol et")
                         }
                     }
-                    Muted("Saatler panelde Sistem → Sunucu bölümünden ayarlanır.")
+                    if (schedule != null) {
+                        androidx.compose.material3.OutlinedButton(onClick = schedule, modifier = Modifier.fillMaxWidth()) { Text("Kontrol saatlerini ayarla") }
+                    }
                 }
                 if (error.isNotEmpty()) Text(error, color = Tally.faultText)
             }

@@ -63,7 +63,11 @@ class ScreensTest {
     @Test
     fun channels() {
         rule.setContent {
-            CorvidTheme { ChannelList(listOf(vertical, master), mapOf("aaaa" to onBackup(), "bbbb" to onSource()), "", PaddingValues(), {}) }
+            CorvidTheme {
+                androidx.compose.material3.Surface(color = io.github.mosyokuzgun.corvid.ui.Surround) {
+                    ChannelList(listOf(vertical, master), mapOf("aaaa" to onBackup(), "bbbb" to onSource()), emptyMap(), 0, "", PaddingValues(), false, {}, {}, {})
+                }
+            }
         }
         rule.onRoot().captureRoboImage("build/screens/channels.png")
     }
@@ -119,7 +123,11 @@ class ScreensTest {
             ),
         )
         rule.setContent {
-            CorvidTheme { CheckBody(TestStatus(true, listOf("08:30"), "2026-12-01T05:30:00Z", false, run), false, false, "", true, PaddingValues(), {}) }
+            CorvidTheme {
+                androidx.compose.material3.Surface(color = io.github.mosyokuzgun.corvid.ui.Surround) {
+                    CheckBody(TestStatus(true, listOf("08:30"), "2026-12-01T05:30:00Z", false, run), false, false, "", true, PaddingValues(), {}, {})
+                }
+            }
         }
         rule.onRoot().captureRoboImage("build/screens/check.png")
     }

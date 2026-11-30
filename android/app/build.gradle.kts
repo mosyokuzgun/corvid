@@ -14,28 +14,22 @@ android {
         applicationId = "io.github.mosyokuzgun.corvid"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         // phones: 64 and 32 bit ARM (the USB camera library is native code)
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    // CI signs with a key from the repository secrets; without them the debug key is used, so
+    // the APK still installs (updates then need the same key).
+    val releaseKey = System.getenv("CORVID_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
     signingConfigs {
-        // CI signs with a key from the repository secrets; without them the debug key is used,
-        // so the APK still installs (updates then need the same key).
-        create("release") {
-            val store = System.getenv("CORVID_KEYSTORE")
-            if (store != null && file(store).exists()) {
-                storeFile = file(store)
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = releaseKey
                 storePassword = System.getenv("CORVID_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("CORVID_KEY_ALIAS")
                 keyPassword = System.getenv("CORVID_KEY_PASSWORD")
-            } else {
-                val debug = getByName("debug")
-                storeFile = debug.storeFile
-                storePassword = debug.storePassword
-                keyAlias = debug.keyAlias
-                keyPassword = debug.keyPassword
             }
         }
     }
@@ -43,7 +37,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
     buildFeatures {
@@ -90,6 +84,9 @@ dependencies {
     implementation(libs.rootencoder.library)
     implementation(libs.rootencoder.extra)
     implementation(libs.uvc)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.okhttp)
+    implementation(libs.androidx.webkit)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
