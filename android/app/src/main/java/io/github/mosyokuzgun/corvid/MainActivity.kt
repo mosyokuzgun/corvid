@@ -127,6 +127,7 @@ private fun Home(vm: AppViewModel, activity: FragmentActivity) {
     var panelRoute by rememberSaveable { mutableStateOf<String?>(null) }
     val panel = remember { PanelController() }
     var fullscreen by remember { mutableStateOf<FrameLayout?>(null) }
+    var serverLog by rememberSaveable { mutableStateOf(false) }
     val base = vm.corvid?.api?.base ?: ""
 
     val toPanel: (String) -> Unit = { r -> panelRoute = r }
@@ -147,6 +148,13 @@ private fun Home(vm: AppViewModel, activity: FragmentActivity) {
         ) { padding ->
             PanelScreen(base, route, panel, padding) { view -> fullscreen = showFullscreen(activity, view, fullscreen) }
         }
+        return
+    }
+
+    val corvid = vm.corvid
+    if (serverLog && corvid != null) {
+        BackHandler { serverLog = false }
+        io.github.mosyokuzgun.corvid.ui.LogScreen(corvid, null) { serverLog = false }
         return
     }
 
@@ -189,7 +197,7 @@ private fun Home(vm: AppViewModel, activity: FragmentActivity) {
             Tab.CHANNELS -> ChannelsScreen(vm, padding, { open = it.channelid }, toPanel)
             Tab.PUBLISH -> PublishScreen(vm, padding)
             Tab.CHECK -> CheckScreen(vm, padding, toPanel)
-            Tab.SETTINGS -> SettingsScreen(vm, padding, toPanel)
+            Tab.SETTINGS -> SettingsScreen(vm, padding, toPanel) { serverLog = true }
         }
     }
 }

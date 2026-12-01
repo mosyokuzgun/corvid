@@ -151,6 +151,8 @@ fun ChannelScreen(vm: AppViewModel, channel: Channel, back: () -> Unit, panel: (
     var urls by remember { mutableStateOf("" to "") }
     var confirm by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
+    var egressOpen by remember { mutableStateOf<Egress?>(null) }
 
     suspend fun refresh() {
         try {
@@ -187,6 +189,12 @@ fun ChannelScreen(vm: AppViewModel, channel: Channel, back: () -> Unit, panel: (
         }
     }
 
+    if (showLog) {
+        androidx.activity.compose.BackHandler { showLog = false }
+        LogScreen(corvid, channel) { showLog = false }
+        return
+    }
+
     ChannelBody(
         channel = channel,
         status = status,
@@ -200,7 +208,19 @@ fun ChannelScreen(vm: AppViewModel, channel: Channel, back: () -> Unit, panel: (
         onRecord = { on -> act { corvid.setRecord(channel, on) } },
         onEgress = { e, on -> act { corvid.setEgress(e, on) } },
         panel = panel,
+        onEgressOpen = { egressOpen = it },
+        extra = { ChannelSettingsCard(corvid, channel, onLog = { showLog = true }, onChanged = { vm.reload() }) },
     )
+
+    egressOpen?.let { e ->
+        EgressDialog(corvid, e, onClose = { changed ->
+            egressOpen = null
+            if (changed) vm.reload()
+        }, panel = {
+            val parts = e.id.split(":")
+            panel("/${channel.channelid}/publication/${parts.getOrNull(2)}/${parts.getOrNull(3)}")
+        })
+    }
 
     if (confirm) {
         AlertDialog(
@@ -233,6 +253,8 @@ fun ChannelBody(
     onRecord: (Boolean) -> Unit,
     onEgress: (Egress, Boolean) -> Unit,
     panel: (String) -> Unit = {},
+    onEgressOpen: ((Egress) -> Unit)? = null,
+    extra: @Composable () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -319,8 +341,11 @@ fun ChannelBody(
                     s.egresses.forEach { e ->
                         Row(
                             Modifier.clickable(enabled = canEdit) {
-                                val parts = e.egress.id.split(":")
-                                panel("/${channel.channelid}/publication/${parts.getOrNull(2)}/${parts.getOrNull(3)}")
+                                if (onEgressOpen != null) onEgressOpen(e.egress)
+                                else {
+                                    val parts = e.egress.id.split(":")
+                                    panel("/${channel.channelid}/publication/${parts.getOrNull(2)}/${parts.getOrNull(3)}")
+                                }
                             },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -349,7 +374,8 @@ fun ChannelBody(
                     Shortcut(Icons.Filled.Add, "Yayın hedefi ekle", "YouTube, Facebook, Twitch ve diğerleri") { panel("/${channel.channelid}/publication") }
                     Shortcut(Icons.Filled.Share, "Oynatıcı ve paylaşım", "Web oynatıcı, izleme kodları") { panel("/${channel.channelid}/publication/player") }
                 }
-                Shortcut(Icons.Filled.Timeline, "Durum ve olaylar", "Geçmiş, süreçler ve günlükler") { panel("/${channel.channelid}/status") }
+                extra()
+                Shortcut(Icons.Filled.Timeline, "Durum ve olaylar", "Panelde geçmiş ve süreçler") { panel("/${channel.channelid}/status") }
             }
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,7 +81,7 @@ private fun roleWord(r: String) = when (r) {
 }
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, padding: PaddingValues, panel: (String) -> Unit) {
+fun SettingsScreen(vm: AppViewModel, padding: PaddingValues, panel: (String) -> Unit, serverLog: () -> Unit = {}) {
     val corvid = vm.corvid ?: return
     Column(
         Modifier
@@ -102,6 +103,7 @@ fun SettingsScreen(vm: AppViewModel, padding: PaddingValues, panel: (String) -> 
         Card {
             SectionTitle("Diğer ayarlar")
             Muted("Kanal kurulumu, kaynak ve kodlayıcı ayarları, yeni yayın hedefleri ve sistemin tüm ayarları panelde.")
+            if (corvid.isAdmin) Shortcut(Icons.Filled.Notes, "Sunucu günlüğü", "Sunucunun son olayları") { serverLog() }
             Shortcut(Icons.Filled.Dashboard, "Paneli aç", "Tarayıcıdaki panelin tamamı, şifreli bağlantıyla") { panel(if (corvid.isAdmin) "/settings" else "/") }
         }
     }
