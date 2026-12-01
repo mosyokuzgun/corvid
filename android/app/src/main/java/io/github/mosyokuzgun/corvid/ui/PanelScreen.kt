@@ -87,6 +87,8 @@ fun PanelScreen(base: String, route: String, controller: PanelController, paddin
     }
 
     BackHandler(enabled = controller.canGoBack) { controller.webView?.goBack() }
+    // the panel shows stream keys and passwords: no screenshots, blank in the recent apps
+    SecureWindow()
 
     Box(Modifier.fillMaxSize().padding(padding)) {
         AndroidView(
@@ -118,6 +120,19 @@ fun PanelScreen(base: String, route: String, controller: PanelController, paddin
                             } catch (_: Exception) {
                             }
                             return true
+                        }
+
+                        // the server's own certificate: go on only when it is the confirmed one
+                        override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                            val cert = error.certificate
+                            val der = if (Build.VERSION.SDK_INT >= 29) cert.x509Certificate?.encoded
+                            else android.net.http.SslCertificate.saveState(cert)?.getByteArray("x509-certificate")
+                            val pin = session.pin
+                            if (der != null && pin.isNotEmpty() && io.github.mosyokuzgun.corvid.data.Tls.fingerprint(der).equals(pin, true)) {
+                                handler.proceed()
+                            } else {
+                                handler.cancel()
+                            }
                         }
 
                         override fun onPageFinished(view: WebView, url: String) {
@@ -201,6 +216,16 @@ fun PanelScreen(base: String, route: String, controller: PanelController, paddin
 
     DisposableEffect(Unit) {
         onDispose { fileCallback?.onReceiveValue(null) }
+    }
+}
+
+/** While on screen: no screenshots or screen recording, content hidden in the recent apps. */
+@Composable
+fun SecureWindow() {
+    val activity = LocalContext.current as? Activity ?: return
+    DisposableEffect(Unit) {
+        activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }
 

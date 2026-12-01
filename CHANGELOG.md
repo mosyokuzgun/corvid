@@ -7,6 +7,23 @@ v1'den önceki sürümler "Paket 1–34" adıyla dağıtıldı.
 
 ---
 
+## v1.10 — 1 Aralık 2026
+
+**Android uygulaması için şifreli bağlantı, aynı portta**
+- Panelin portu (4501) artık hem HTTP hem HTTPS konuşur: sunucu gelen bağlantının ilk baytından
+  hangisi olduğunu anlar. Yeni port açmak gerekmez; tarayıcı ve OBS paneli bugünkü gibi `http://` ile
+  çalışır, Android uygulaması `https://` ile şifreli bağlanır.
+- Sertifikayı sunucu ilk açılışta kendisi üretir (20 yıl geçerli) ve `config` klasöründe saklar
+  (`corvid-tls.crt`, `corvid-tls.key`). Uygulama ilk girişte parmak izini gösterir; aynı parmak izi
+  Sistem → Sunucu → "Android uygulaması bağlantısı" bölümünde görünür. Onaylandıktan sonra uygulama
+  yalnızca bu sertifikayla bağlanır; başka bir sertifika görürse bağlantıyı keser.
+- Tarayıcıda `https://` ile açılırsa sertifika uyarısı çıkar (sertifika bir kuruluşça imzalı değil);
+  tarayıcıda `http://` kullanmaya devam edin.
+- RTMP/SRT yayınları değişmedi. SRT'de görüntüyü şifrelemek için SRT parolası ayarlanabilir
+  (uygulamada Ayarlar → Yayın anahtarları).
+
+---
+
 ## v1.9.2 — 24 Kasım 2026
 
 **Bir kanal başka bir kanalın yayınını kaynak olarak kullanabilir** (ör. A yatay, B dikey)

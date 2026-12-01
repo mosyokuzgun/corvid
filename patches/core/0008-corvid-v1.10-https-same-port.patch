@@ -1,0 +1,452 @@
+From 5dd91a81eb4b173dbecc2df24e120b1cfa0c8a6f Mon Sep 17 00:00:00 2001
+From: Corvid <corvid@example.invalid>
+Date: Tue, 1 Dec 2026 09:47:30 +0300
+Subject: [PATCH] Fork: HTTPS on the HTTP port for the Android app
+
+The first byte of a connection tells TLS from plain HTTP, so browsers and the
+OBS dock keep using http:// on the same port while the app connects over
+https:// with a self-signed certificate it pins. The certificate is made once
+and kept in the config directory; GET /api/v3/fork/tls gives its fingerprint.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UhjysExATCKDyVfUWLA89B
+---
+ app/api/api.go          |  29 +++++-
+ dualtls/dualtls.go      | 215 ++++++++++++++++++++++++++++++++++++++++
+ dualtls/dualtls_test.go |  76 ++++++++++++++
+ http/server.go          |  18 ++++
+ 4 files changed, 337 insertions(+), 1 deletion(-)
+ create mode 100644 dualtls/dualtls.go
+ create mode 100644 dualtls/dualtls_test.go
+
+diff --git a/app/api/api.go b/app/api/api.go
+index 73d4317..c66f450 100644
+--- a/app/api/api.go
++++ b/app/api/api.go
+@@ -9,6 +9,7 @@ import (
+ 	"context"
+ 	"crypto/tls"
+ 	"fmt"
++	"github.com/datarhei/core/v16/dualtls"
+ 	"github.com/datarhei/core/v16/gpu"
+ 	"github.com/datarhei/core/v16/selftest"
+ 	"io"
+@@ -86,6 +87,7 @@ type api struct {
+ 	failover      *rtmp.SettingsStore
+ 	lineHealth    *linehealth.Monitor
+ 	selftest      *selftest.Tester
++	tlsCert       *dualtls.Cert
+ 	srtserver     srt.Server
+ 	metrics       monitor.HistoryMonitor
+ 	prom          prometheus.Metrics
+@@ -1100,6 +1102,18 @@ func (a *api) start() error {
+ 		})
+ 	}
+ 
++	// HTTPS on the HTTP port (fork): for the Android app, with a self-signed certificate it
++	// pins. Not when the core's own TLS is on.
++	a.tlsCert = nil
++	if !cfg.TLS.Enable {
++		if cert, err := dualtls.LoadOrCreate(cfg.DB.Dir, cfg.Host.Name); err == nil {
++			a.tlsCert = cert
++			a.log.logger.core.Info().WithField("fingerprint", cert.Fingerprint).Log("HTTPS on the HTTP port")
++		} else {
++			a.log.logger.core.Warn().WithError(err).Log("No HTTPS on the HTTP port")
++		}
++	}
++
+ 	// Automatic check before broadcasts (fork): times chosen in the panel.
+ 	a.selftest = selftest.New(selftest.Config{
+ 		File:       filepath.Join(cfg.DB.Dir, "selftest.json"),
+@@ -1140,6 +1154,7 @@ func (a *api) start() error {
+ 		Failover:     a.failover,
+ 		LineHealth:   a.lineHealth,
+ 		SelfTest:     a.selftest,
++		TLSCert:      a.tlsCert,
+ 		TicketSecret: cfg.API.Auth.JWT.Secret,
+ 	}
+ 
+@@ -1341,7 +1356,19 @@ func (a *api) start() error {
+ 			}
+ 		} else {
+ 			logger.Info().Log("Server started")
+-			err = a.mainserver.ListenAndServe()
++			if a.tlsCert != nil {
++				addr := a.mainserver.Addr
++				if addr == "" {
++					addr = ":http"
++				}
++				var ln gonet.Listener
++				ln, err = gonet.Listen("tcp", addr)
++				if err == nil {
++					err = a.mainserver.Serve(dualtls.NewListener(ln, a.tlsCert))
++				}
++			} else {
++				err = a.mainserver.ListenAndServe()
++			}
+ 			if err != nil && err != gohttp.ErrServerClosed {
+ 				err = fmt.Errorf("HTTP server: %w", err)
+ 			} else {
+diff --git a/dualtls/dualtls.go b/dualtls/dualtls.go
+new file mode 100644
+index 0000000..c9796e2
+--- /dev/null
++++ b/dualtls/dualtls.go
+@@ -0,0 +1,215 @@
++// Package dualtls (fork) serves HTTP and HTTPS on the same port: the first byte of a
++// connection tells a TLS handshake (0x16) from a plain HTTP request. Browsers and the OBS dock
++// keep using http://, the Android app uses https:// with a self-signed certificate whose
++// fingerprint it pins on the first connection. No second port to open.
++package dualtls
++
++import (
++	"bufio"
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/rand"
++	"crypto/sha256"
++	"crypto/tls"
++	"crypto/x509"
++	"crypto/x509/pkix"
++	"encoding/hex"
++	"encoding/pem"
++	"errors"
++	"math/big"
++	"net"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync"
++	"time"
++)
++
++// Cert is the server's certificate, made once and kept next to the configuration.
++type Cert struct {
++	TLS         tls.Certificate
++	Fingerprint string // SHA-256 of the DER certificate, upper case hex with colons
++	NotAfter    time.Time
++}
++
++// LoadOrCreate reads dir/corvid-tls.crt and .key or makes a new self-signed pair (ECDSA P-256,
++// valid 20 years) for the given host names and addresses.
++func LoadOrCreate(dir string, hosts []string) (*Cert, error) {
++	certFile := filepath.Join(dir, "corvid-tls.crt")
++	keyFile := filepath.Join(dir, "corvid-tls.key")
++
++	if c, err := tls.LoadX509KeyPair(certFile, keyFile); err == nil {
++		return wrap(c)
++	}
++
++	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++	if err != nil {
++		return nil, err
++	}
++	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
++	if err != nil {
++		return nil, err
++	}
++	tmpl := x509.Certificate{
++		SerialNumber:          serial,
++		Subject:               pkix.Name{CommonName: "Corvid", Organization: []string{"Corvid"}},
++		NotBefore:             time.Now().Add(-time.Hour),
++		NotAfter:              time.Now().AddDate(20, 0, 0),
++		KeyUsage:              x509.KeyUsageDigitalSignature,
++		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
++		BasicConstraintsValid: true,
++		DNSNames:              []string{"localhost"},
++		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
++	}
++	for _, h := range hosts {
++		h = strings.TrimSpace(h)
++		if h == "" {
++			continue
++		}
++		if ip := net.ParseIP(h); ip != nil {
++			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
++		} else if h != "localhost" {
++			tmpl.DNSNames = append(tmpl.DNSNames, h)
++		}
++	}
++	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
++	if err != nil {
++		return nil, err
++	}
++	keyDER, err := x509.MarshalECPrivateKey(key)
++	if err != nil {
++		return nil, err
++	}
++	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
++	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
++	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
++		return nil, err
++	}
++	if err := os.WriteFile(certFile, certPEM, 0o644); err != nil {
++		return nil, err
++	}
++	c, err := tls.X509KeyPair(certPEM, keyPEM)
++	if err != nil {
++		return nil, err
++	}
++	return wrap(c)
++}
++
++func wrap(c tls.Certificate) (*Cert, error) {
++	if len(c.Certificate) == 0 {
++		return nil, errors.New("no certificate")
++	}
++	leaf, err := x509.ParseCertificate(c.Certificate[0])
++	if err != nil {
++		return nil, err
++	}
++	return &Cert{TLS: c, Fingerprint: Fingerprint(c.Certificate[0]), NotAfter: leaf.NotAfter}, nil
++}
++
++// Fingerprint is the SHA-256 of a DER certificate as "AB:CD:...".
++func Fingerprint(der []byte) string {
++	sum := sha256.Sum256(der)
++	h := strings.ToUpper(hex.EncodeToString(sum[:]))
++	parts := make([]string, 0, len(h)/2)
++	for i := 0; i < len(h); i += 2 {
++		parts = append(parts, h[i:i+2])
++	}
++	return strings.Join(parts, ":")
++}
++
++// Listener hands out plain connections as they are and TLS connections as *tls.Conn.
++type Listener struct {
++	inner  net.Listener
++	config *tls.Config
++
++	conns chan net.Conn
++	errs  chan error
++	done  chan struct{}
++	once  sync.Once
++}
++
++// SniffTimeout is how long a new connection may take to send its first byte.
++var SniffTimeout = 10 * time.Second
++
++func NewListener(inner net.Listener, cert *Cert) *Listener {
++	l := &Listener{
++		inner:  inner,
++		config: &tls.Config{Certificates: []tls.Certificate{cert.TLS}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}},
++		conns:  make(chan net.Conn),
++		errs:   make(chan error, 1),
++		done:   make(chan struct{}),
++	}
++	go l.loop()
++	return l
++}
++
++func (l *Listener) loop() {
++	var delay time.Duration
++	for {
++		c, err := l.inner.Accept()
++		if err != nil {
++			var ne net.Error
++			if errors.As(err, &ne) && ne.Timeout() {
++				if delay == 0 {
++					delay = 5 * time.Millisecond
++				} else if delay *= 2; delay > time.Second {
++					delay = time.Second
++				}
++				time.Sleep(delay)
++				continue
++			}
++			select {
++			case l.errs <- err:
++			case <-l.done:
++			}
++			return
++		}
++		delay = 0
++		go l.sniff(c)
++	}
++}
++
++type peekedConn struct {
++	net.Conn
++	r *bufio.Reader
++}
++
++func (c *peekedConn) Read(b []byte) (int, error) { return c.r.Read(b) }
++
++func (l *Listener) sniff(c net.Conn) {
++	c.SetReadDeadline(time.Now().Add(SniffTimeout))
++	r := bufio.NewReader(c)
++	first, err := r.Peek(1)
++	c.SetReadDeadline(time.Time{})
++	if err != nil {
++		c.Close()
++		return
++	}
++	var out net.Conn = &peekedConn{Conn: c, r: r}
++	if first[0] == 0x16 {
++		out = tls.Server(out, l.config)
++	}
++	select {
++	case l.conns <- out:
++	case <-l.done:
++		c.Close()
++	}
++}
++
++func (l *Listener) Accept() (net.Conn, error) {
++	select {
++	case c := <-l.conns:
++		return c, nil
++	case err := <-l.errs:
++		return nil, err
++	case <-l.done:
++		return nil, net.ErrClosed
++	}
++}
++
++func (l *Listener) Close() error {
++	l.once.Do(func() { close(l.done) })
++	return l.inner.Close()
++}
++
++func (l *Listener) Addr() net.Addr { return l.inner.Addr() }
+diff --git a/dualtls/dualtls_test.go b/dualtls/dualtls_test.go
+new file mode 100644
+index 0000000..23b2f71
+--- /dev/null
++++ b/dualtls/dualtls_test.go
+@@ -0,0 +1,76 @@
++package dualtls
++
++import (
++	"crypto/tls"
++	"crypto/x509"
++	"io"
++	"net"
++	"net/http"
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestSamePort(t *testing.T) {
++	dir := t.TempDir()
++	cert, err := LoadOrCreate(dir, []string{"192.168.1.10", "corvid.local"})
++	require.NoError(t, err)
++	require.Len(t, cert.Fingerprint, 95)
++
++	again, err := LoadOrCreate(dir, nil)
++	require.NoError(t, err)
++	require.Equal(t, cert.Fingerprint, again.Fingerprint, "kept, not made again")
++
++	leaf, _ := x509.ParseCertificate(cert.TLS.Certificate[0])
++	require.Contains(t, leaf.DNSNames, "corvid.local")
++	require.True(t, leaf.NotAfter.After(time.Now().AddDate(19, 0, 0)))
++
++	inner, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	l := NewListener(inner, cert)
++	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.TLS != nil {
++			io.WriteString(w, "https")
++		} else {
++			io.WriteString(w, "http")
++		}
++	})}
++	go srv.Serve(l)
++	defer srv.Close()
++	addr := inner.Addr().String()
++
++	get := func(c *http.Client, url string) string {
++		res, err := c.Get(url)
++		require.NoError(t, err)
++		defer res.Body.Close()
++		b, _ := io.ReadAll(res.Body)
++		return string(b)
++	}
++
++	require.Equal(t, "http", get(http.DefaultClient, "http://"+addr+"/"))
++
++	// pinned: trust only this certificate
++	pinned := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
++		InsecureSkipVerify: true,
++		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
++			if Fingerprint(raw[0]) != cert.Fingerprint {
++				return io.EOF
++			}
++			return nil
++		},
++	}}}
++	require.Equal(t, "https", get(pinned, "https://"+addr+"/"))
++
++	// a client that does not know the certificate is refused
++	_, err = (&http.Client{}).Get("https://" + addr + "/")
++	require.Error(t, err)
++
++	// a connection that sends nothing does not hold up the others
++	idle, err := net.Dial("tcp", addr)
++	require.NoError(t, err)
++	defer idle.Close()
++	require.Equal(t, "http", get(http.DefaultClient, "http://"+addr+"/"))
++
++	require.NoError(t, l.Close())
++}
+diff --git a/http/server.go b/http/server.go
+index a53e930..393ddfd 100644
+--- a/http/server.go
++++ b/http/server.go
+@@ -37,6 +37,7 @@ import (
+ 
+ 	cfgstore "github.com/datarhei/core/v16/config/store"
+ 	"github.com/datarhei/core/v16/cpufreq"
++	"github.com/datarhei/core/v16/dualtls"
+ 	"github.com/datarhei/core/v16/http/cache"
+ 	"github.com/datarhei/core/v16/http/errorhandler"
+ 	"github.com/datarhei/core/v16/http/fs"
+@@ -115,6 +116,9 @@ type Config struct {
+ 
+ 	// Automatic check before broadcasts (fork).
+ 	SelfTest *selftest.Tester
++
++	// The certificate of HTTPS on the HTTP port (fork), nil if off.
++	TLSCert *dualtls.Cert
+ }
+ 
+ type CorsConfig struct {
+@@ -134,6 +138,7 @@ type server struct {
+ 
+ 	lineHealth *linehealth.Monitor
+ 	selftest   *selftest.Tester
++	tlsCert    *dualtls.Cert
+ 
+ 	handler struct {
+ 		about      *api.AboutHandler
+@@ -303,6 +308,7 @@ func NewServer(config Config) (Server, error) {
+ 	s.tickets = newTickets(config.TicketSecret)
+ 	s.lineHealth = config.LineHealth
+ 	s.selftest = config.SelfTest
++	s.tlsCert = config.TLSCert
+ 	if config.Users != nil {
+ 		s.v3handler.users = api.NewUsers(config.Users)
+ 	}
+@@ -780,6 +786,18 @@ func (s *server) setRoutesV3(v3 *echo.Group) {
+ 		})
+ 	}
+ 
++	// v3 HTTPS on the HTTP port (fork): the fingerprint to compare with the app's
++	v3.GET("/fork/tls", func(c echo.Context) error {
++		if s.tlsCert == nil {
++			return c.JSON(http.StatusOK, map[string]interface{}{"enabled": false})
++		}
++		return c.JSON(http.StatusOK, map[string]interface{}{
++			"enabled":     true,
++			"fingerprint": s.tlsCert.Fingerprint,
++			"not_after":   s.tlsCert.NotAfter.UTC(),
++		})
++	})
++
+ 	// v3 automatic check before broadcasts (fork)
+ 	if s.selftest != nil {
+ 		h := api.NewSelfTest(s.selftest)
+-- 
+2.43.0
+

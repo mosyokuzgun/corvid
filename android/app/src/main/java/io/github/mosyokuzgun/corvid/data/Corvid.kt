@@ -39,7 +39,14 @@ data class ChannelStatus(
 
 data class Check(val id: String, val channel: String, val state: String, val reason: String, val detail: JsonElement?)
 data class TestRun(val id: Long, val trigger: String, val started: String, val state: String, val checks: List<Check>)
-data class TestStatus(val enabled: Boolean, val times: List<String>, val next: String, val running: Boolean, val last: TestRun?)
+data class TestStatus(
+    val enabled: Boolean,
+    val times: List<String>,
+    val next: String,
+    val running: Boolean,
+    val last: TestRun?,
+    val days: List<Int> = emptyList(),
+)
 
 data class PublishTarget(val label: String, val url: String)
 
@@ -288,6 +295,7 @@ class Corvid(val api: Api) {
             next = s["next"].str(),
             running = s["running"].bool(),
             last = run(s["last"]),
+            days = s["schedule"]["days"].arr().map { it.num().toInt() },
         )
     } catch (e: ApiException) {
         if (e.code == 404) null else throw e

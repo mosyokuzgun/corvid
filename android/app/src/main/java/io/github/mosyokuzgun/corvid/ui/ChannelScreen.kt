@@ -77,7 +77,12 @@ fun Preview(url: String, playing: Boolean) {
     var muted by remember { mutableStateOf(true) }
     var attempt by remember { mutableIntStateOf(0) }
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
+        val http = (context.applicationContext as io.github.mosyokuzgun.corvid.CorvidApp).http
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(http)),
+            )
+            .build().apply {
             volume = 0f
             playWhenReady = true
         }

@@ -17,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** code: HTTP status, -1 no connection, -2 the server's certificate is not the confirmed one (message: the one seen). */
 class ApiException(val code: Int, message: String) : Exception(message)
 
 /**
@@ -59,6 +60,9 @@ class Api(
     }
 
     val host: String get() = base.toHttpUrlOrNull()?.host ?: ""
+    val port: Int get() = base.toHttpUrlOrNull()?.port ?: 80
+    val secure: Boolean get() = base.startsWith("https://")
+    val http: OkHttpClient get() = client
 
     suspend fun login(username: String, password: String) {
         val body = buildJsonObject {
@@ -89,6 +93,7 @@ class Api(
     suspend fun get(path: String): JsonElement = call("GET", path, null)
     suspend fun post(path: String, body: String? = null): JsonElement = call("POST", path, body ?: "")
     suspend fun put(path: String, body: String): JsonElement = call("PUT", path, body)
+    suspend fun delete(path: String): JsonElement = call("DELETE", path, null)
 
     private suspend fun call(method: String, path: String, body: String?): JsonElement {
         val used = accessToken
@@ -133,6 +138,11 @@ class Api(
                     }
                 }
             } catch (e: IOException) {
+                var c: Throwable? = e
+                while (c != null) {
+                    if (c is Tls.PinMismatch) throw ApiException(-2, c.seen)
+                    c = c.cause
+                }
                 throw ApiException(-1, e.message ?: "network error")
             }
         }

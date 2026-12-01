@@ -1,5 +1,5 @@
-Corvid v1.9.2
-=============
+Corvid v1.10
+============
 
 BU GÜNCELLEMEYİ KURMAK (Corvid zaten kuruluysa):
   Arşivi sunucuya kopyalayın (ör. ~/corvid.rar), sonra:

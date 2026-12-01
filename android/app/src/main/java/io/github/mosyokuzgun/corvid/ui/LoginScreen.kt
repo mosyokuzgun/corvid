@@ -39,12 +39,7 @@ fun LoginScreen(vm: AppViewModel) {
     var user by rememberSaveable { mutableStateOf(vm.savedUser.ifEmpty { "admin" }) }
     var pass by rememberSaveable { mutableStateOf("") }
     var remember by rememberSaveable { mutableStateOf(true) }
-    var error by rememberSaveable { mutableStateOf("") }
-
-    val submit = {
-        error = ""
-        vm.signIn(server, user, pass, remember) { error = it }
-    }
+    val submit = { vm.signIn(server, user, pass, remember) }
 
     Column(
         Modifier
@@ -105,17 +100,72 @@ fun LoginScreen(vm: AppViewModel) {
             }
             Switch(checked = remember, onCheckedChange = { remember = it })
         }
-        if (error.isNotEmpty()) Text(error, color = Tally.faultText)
+        if (vm.certificateChanged.isNotEmpty()) {
+            Text(
+                "Sunucunun sertifikası değişti, uygulama bağlantıyı kesti. Sunucuyu yeniden kurmadıysanız ya da sertifikayı " +
+                    "değiştirmediyseniz araya biri girmeye çalışıyor olabilir: bu ağdan giriş yapmayın.",
+                color = Tally.faultText,
+            )
+        }
+        if (vm.loginError.isNotEmpty()) Text(vm.loginError, color = Tally.faultText)
         Button(
             onClick = submit,
-            enabled = !vm.busy && server.isNotBlank() && user.isNotBlank() && pass.isNotEmpty(),
+            enabled = !vm.busy && vm.trust == null && server.isNotBlank() && user.isNotBlank() && pass.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (vm.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Giriş yap")
         }
         Muted(
-            "Panel HTTP ile çalıştığı için şifre ağda şifrelenmeden gider. Evdeki ya da işyerindeki ağ dışında " +
-                "(mobil veri, açık Wi-Fi) giriş yapmayın ya da sunucuya VPN ile bağlanın.",
+            "Bağlantı, sunucunun kendi sertifikasıyla şifrelenir (Corvid 1.10 ve üstü). İlk girişte sunucunun parmak izini " +
+                "panelde Sistem → Sunucu → Android uygulaması bağlantısı bölümündekiyle karşılaştırıp onaylarsınız.",
         )
     }
+
+    vm.trust?.let { t -> TrustDialog(t, onAccept = { vm.accept() }, onReject = { vm.reject() }) }
+}
+
+@Composable
+private fun TrustDialog(t: Trust, onAccept: () -> Unit, onReject: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onReject,
+        title = {
+            Text(
+                when {
+                    t.fingerprint == null -> "Bağlantı şifresiz olacak"
+                    t.changed -> "Sunucunun sertifikası değişmiş"
+                    else -> "Sunucuyu onaylayın"
+                },
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (t.fingerprint == null) {
+                    Text(
+                        "${t.host}:${t.port} şifreli bağlantıyı desteklemiyor (Corvid 1.10'dan eski). Şifreniz ve yayın anahtarları " +
+                            "ağda açık gider. Sunucuyu güncelleyin; şimdilik yalnızca güvendiğiniz ağdan devam edin.",
+                    )
+                } else {
+                    if (t.changed) {
+                        Text(
+                            "Daha önce onayladığınız sertifika bu değildi. Sunucuyu yeniden kurmadıysanız onaylamayın: araya biri giriyor olabilir.",
+                            color = Tally.faultText,
+                        )
+                    }
+                    Text("Paneldeki Sistem → Sunucu → Android uygulaması bağlantısı bölümündeki parmak iziyle karşılaştırın:")
+                    Text(
+                        t.fingerprint.chunked(24).joinToString("\n"),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Muted("Aynıysa onaylayın; uygulama bundan sonra yalnızca bu sertifikayla bağlanır.")
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onAccept) {
+                Text(if (t.fingerprint == null) "Şifresiz devam et" else "Aynı, onayla", color = if (t.changed || t.fingerprint == null) Tally.faultText else Tally.live)
+            }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onReject) { Text("Vazgeç") } },
+    )
 }

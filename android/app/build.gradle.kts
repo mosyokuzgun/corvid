@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.mosyokuzgun.corvid"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         // phones: 64 and 32 bit ARM (the USB camera library is native code)
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -78,6 +78,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.hls)
     implementation(libs.media3.ui)
+    implementation(libs.media3.okhttp)
+    implementation(libs.biometric)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)

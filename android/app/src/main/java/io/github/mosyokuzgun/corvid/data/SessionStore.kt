@@ -34,6 +34,16 @@ class SessionStore(context: Context) {
         get() = prefs.getString("refresh", "") ?: ""
         set(v) = prefs.edit().putString("refresh", v).apply()
 
+    /** the confirmed certificate fingerprint of [server]; empty: plain HTTP */
+    var pin: String
+        get() = prefs.getString("pin", "") ?: ""
+        set(v) = prefs.edit().putString("pin", v).apply()
+
+    /** ask for the fingerprint or the screen lock when the app opens */
+    var appLock: Boolean
+        get() = prefs.getBoolean("lock", false)
+        set(v) = prefs.edit().putBoolean("lock", v).apply()
+
     var password: String
         get() = prefs.getString("password", null)?.let { decrypt(it) } ?: ""
         set(v) {
