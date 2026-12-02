@@ -167,6 +167,12 @@ private fun Home(vm: AppViewModel, activity: FragmentActivity) {
 
     BackHandler(enabled = tab != Tab.CHANNELS) { tab = Tab.CHANNELS }
 
+    // sending sideways: the picture on the whole screen, like a camera
+    if (tab == Tab.PUBLISH && androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+        PublishScreen(vm, androidx.compose.foundation.layout.PaddingValues())
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(

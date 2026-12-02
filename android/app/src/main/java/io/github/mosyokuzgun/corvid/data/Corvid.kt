@@ -48,7 +48,8 @@ data class TestStatus(
     val days: List<Int> = emptyList(),
 )
 
-data class PublishTarget(val label: String, val url: String)
+/** role: "source" or "backup" of [channelid] */
+data class PublishTarget(val label: String, val url: String, val channelid: String = "", val role: String = "", val protocol: String = "")
 
 /**
  * What the panel does, for the app: channels, their state, connect/disconnect (with the
@@ -319,6 +320,7 @@ class Corvid(val api: Api) {
         for (ch in channels) {
             val ids = listOf(ch.processId to "ana kaynak") + (if (ch.fallback) listOf(ch.processId + "_fallback" to "yedek") else emptyList())
             for ((id, what) in ids) {
+                val role = if (what == "yedek") "backup" else "source"
                 val address = try {
                     api.get("/api/v3/process/${enc(id)}?filter=config")["config"]["input"].arr().firstOrNull()["address"].str()
                 } catch (_: ApiException) {
@@ -330,11 +332,13 @@ class Corvid(val api: Api) {
                     out += PublishTarget(
                         "${ch.name}: $what (SRT)",
                         srtPublishAddress(host, portOf(srt["address"].str(":6000"), 6000), name, srt["token"].str(), srt["passphrase"].str()),
+                        ch.channelid, role, "SRT",
                     )
                 } else if (m.groupValues[1] == "rtmp" && rtmp["enable"].bool()) {
                     out += PublishTarget(
                         "${ch.name}: $what (RTMP)",
                         rtmpPublishAddress(host, portOf(rtmp["address"].str(":1935"), 1935), rtmp["app"].str("/"), name, rtmp["token"].str()),
+                        ch.channelid, role, "RTMP",
                     )
                 }
             }

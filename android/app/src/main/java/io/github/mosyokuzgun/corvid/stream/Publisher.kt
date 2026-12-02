@@ -43,6 +43,15 @@ data class PublishState(
     val usbDevice: String = "",
     val audioDevice: String = "",
     val preview: Boolean = false,
+    /** the bitrate the encoder aims at now (lower than chosen when the line is weak) */
+    val targetKbps: Long = 0,
+    val maxKbps: Long = 0,
+    val reconnects: Int = 0,
+    val dropped: Long = 0,
+    val muted: Boolean = false,
+    val torch: Boolean = false,
+    val zoom: Float = 1f,
+    val zoomMax: Float = 1f,
 )
 
 /**
@@ -64,7 +73,37 @@ class Publisher(private val context: Context) : ConnectChecker {
     private var quality: Quality = QUALITIES[2]
     private var url: String = ""
     private var surface: SurfaceView? = null
-    private val adapter = BitrateAdapter { bitrate -> stream?.setVideoBitrateOnFly(bitrate) }
+    private val adapter = BitrateAdapter { bitrate ->
+        stream?.setVideoBitrateOnFly(bitrate)
+        _state.update { it.copy(targetKbps = bitrate / 1000L) }
+    }
+
+    /** sound level of what is sent, 0..1 (peak, a little smoothed), for the meter */
+    private val _level = MutableStateFlow(0f)
+    val level: StateFlow<Float> = _level.asStateFlow()
+
+    private val meter = object : com.pedro.encoder.input.audio.CustomAudioEffect() {
+        private var shown = 0f
+        private var last = 0L
+        override fun process(pcmBuffer: ByteArray): ByteArray {
+            var peak = 0
+            var i = 0
+            while (i + 1 < pcmBuffer.size) {
+                val v = (pcmBuffer[i].toInt() and 0xff) or (pcmBuffer[i + 1].toInt() shl 8)
+                val a = if (v < 0) -v else v
+                if (a > peak) peak = a
+                i += 2
+            }
+            val p = peak / 32768f
+            shown = if (p > shown) p else shown * 0.85f + p * 0.15f
+            val now = SystemClock.elapsedRealtime()
+            if (now - last > 80) {
+                last = now
+                _level.value = shown
+            }
+            return pcmBuffer
+        }
+    }
 
     val streaming: Boolean get() = stream?.isStreaming == true
 
@@ -102,6 +141,7 @@ class Publisher(private val context: Context) : ConnectChecker {
         val wantUsbMic = audio == AudioInput.USB || (audio == AudioInput.AUTO && video == VideoInput.USB)
         val audioSource = if (audio == AudioInput.NONE) NoAudioSource() else MicrophoneSource().also {
             if (wantUsbMic && usbMic != null) it.setPreferredDevice(usbMic)
+            it.setAudioEffect(meter)
         }
         val s = GenericStream(context, this, videoSource(video), audioSource)
         s.getStreamClient().setReTries(1000)
@@ -130,6 +170,12 @@ class Publisher(private val context: Context) : ConnectChecker {
                     wantUsbMic -> "phone-fallback"
                     else -> "phone"
                 },
+                maxKbps = q.kbps.toLong(),
+                targetKbps = q.kbps.toLong(),
+                muted = false,
+                torch = false,
+                zoom = 1f,
+                zoomMax = 1f,
             )
         }
         surface?.let { attach(it) }
@@ -157,6 +203,52 @@ class Publisher(private val context: Context) : ConnectChecker {
 
     fun switchCamera() {
         (stream?.videoSource as? Camera2Source)?.switchCamera()
+        _state.update { it.copy(torch = false, zoom = 1f) }
+        main.postDelayed({ readZoom() }, 600)
+    }
+
+    private fun camera() = stream?.videoSource as? Camera2Source
+
+    fun readZoom() {
+        val c = camera() ?: return
+        try {
+            val r = c.getZoomRange()
+            _state.update { it.copy(zoom = c.getZoom(), zoomMax = r.upper) }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setZoom(level: Float) {
+        val c = camera() ?: return
+        try {
+            val r = c.getZoomRange()
+            val z = level.coerceIn(r.lower, r.upper)
+            c.setZoom(z)
+            _state.update { it.copy(zoom = z, zoomMax = r.upper) }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun toggleTorch() {
+        val c = camera() ?: return
+        try {
+            if (c.isLanternEnabled()) c.disableLantern() else c.enableLantern()
+            _state.update { it.copy(torch = c.isLanternEnabled()) }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun tapToFocus(view: android.view.View, event: android.view.MotionEvent) {
+        try {
+            camera()?.tapToFocus(view, event)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun toggleMute() {
+        val mic = stream?.audioSource as? MicrophoneSource ?: return
+        if (mic.isMuted()) mic.unMute() else mic.mute()
+        _state.update { it.copy(muted = mic.isMuted()) }
     }
 
     fun start(address: String): String? {
@@ -164,7 +256,8 @@ class Publisher(private val context: Context) : ConnectChecker {
         if (s.isStreaming) return null
         url = address.trim()
         if (!url.startsWith("srt://") && !url.startsWith("rtmp://")) return "Adres srt:// ya da rtmp:// ile başlamalı."
-        _state.update { it.copy(phase = "connecting", message = "", kbps = 0, since = 0) }
+        s.getStreamClient().resetDroppedVideoFrames()
+        _state.update { it.copy(phase = "connecting", message = "", kbps = 0, since = 0, reconnects = 0, dropped = 0, targetKbps = it.maxKbps) }
         try {
             s.startStream(url)
         } catch (e: Exception) {
@@ -195,13 +288,15 @@ class Publisher(private val context: Context) : ConnectChecker {
     override fun onConnectionStarted(url: String) {}
 
     override fun onConnectionSuccess() {
-        _state.update { it.copy(phase = "live", message = "", since = SystemClock.elapsedRealtime()) }
+        _state.update {
+            it.copy(phase = "live", message = "", since = if (it.since != 0L) it.since else SystemClock.elapsedRealtime())
+        }
     }
 
     override fun onConnectionFailed(reason: String) {
         val s = stream ?: return
         if (s.getStreamClient().reTry(5000, reason, null)) {
-            _state.update { it.copy(phase = "retrying", message = reason, kbps = 0) }
+            _state.update { it.copy(phase = "retrying", message = reason, kbps = 0, reconnects = it.reconnects + 1) }
         } else {
             s.stopStream()
             _state.update { it.copy(phase = "failed", message = reason, kbps = 0, since = 0) }
@@ -209,8 +304,9 @@ class Publisher(private val context: Context) : ConnectChecker {
     }
 
     override fun onNewBitrate(bitrate: Long) {
-        adapter.adaptBitrate(bitrate, stream?.getStreamClient()?.hasCongestion() == true)
-        _state.update { it.copy(kbps = bitrate / 1000) }
+        val client = stream?.getStreamClient()
+        adapter.adaptBitrate(bitrate, client?.hasCongestion() == true)
+        _state.update { it.copy(kbps = bitrate / 1000, dropped = client?.getDroppedVideoFrames() ?: 0) }
     }
 
     override fun onDisconnect() {
