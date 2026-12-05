@@ -101,13 +101,25 @@ fun EncoderScreen(initial: EncoderSettings, video: VideoInput, onDone: (EncoderS
 
             Card {
                 SectionTitle("Video")
+                if (video != VideoInput.USB) {
+                    Label("Yön")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("landscape" to "Yatay (16:9)", "portrait" to "Dikey (9:16)", "auto" to "Telefona göre").forEach { (k, l) ->
+                            FilterChip(selected = e.orientation == k, onClick = { e = e.copy(orientation = k) }, label = { Text(l) })
+                        }
+                    }
+                    Muted(when (e.orientation) {
+                        "landscape" -> "Ekran yana döner; telefonu yan tutun. Telefonun otomatik döndürmesi kapalı olsa da yatay gider."
+                        "portrait" -> "Ekran dik kalır; dikey (9:16) yayın gider."
+                        else -> "Yan tutarsanız yatay, dik tutarsanız dikey gider; yön yayın başlarken sabitlenir."
+                    })
+                }
                 Label("Çözünürlük")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RESOLUTIONS.forEach { (w, h) ->
                         FilterChip(selected = e.width == w && e.height == h, onClick = { e = e.copy(width = w, height = h) }, label = { Text("${w}×$h") })
                     }
                 }
-                if (video != VideoInput.USB) Muted("Telefon dik tutulursa genişlik ve yükseklik yer değiştirir (dikey yayın).")
 
                 Label("Kare hızı (fps)")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

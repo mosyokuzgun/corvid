@@ -2,6 +2,7 @@ package io.github.mosyokuzgun.corvid.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -241,6 +242,19 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
     }
 
     val sending = state.phase in listOf("connecting", "live", "retrying")
+
+    // phone camera: the screen (and so the picture) is held landscape or portrait, even with the
+    // phone's auto-rotate off; while sending, it never turns (the picture's shape is fixed)
+    val activity = context as? android.app.Activity
+    DisposableEffect(enc.orientation, video, sending) {
+        activity?.requestedOrientation = when {
+            video != VideoInput.USB && enc.orientation == "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            video != VideoInput.USB && enc.orientation == "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            sending -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
     val usbReady = video != VideoInput.USB || state.usb == "open"
     val controls = Controls(
         canStart = granted && url.isNotBlank() && usbReady,
@@ -340,7 +354,9 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
                 ) { editing = true }
                 if (publisher.encoderName.isNotEmpty()) Muted("Kodlayıcı: ${publisher.encoderName}" + if (enc.hardware) " (donanım)" else " (yazılım)")
                 if (video != VideoInput.USB) {
-                    Muted("Telefonu yan tutarsanız yatay, dik tutarsanız dikey yayın gider. Yön, yayın başlarken sabitlenir.")
+                    SettingRow("Yön", when (enc.orientation) { "landscape" -> "Yatay (16:9)"; "portrait" -> "Dikey (9:16)"; else -> "Telefon nasıl tutulursa" }, !sending) {
+                        enc = enc.copy(orientation = when (enc.orientation) { "landscape" -> "portrait"; "portrait" -> "auto"; else -> "landscape" })
+                    }
                 }
             }
         }

@@ -30,6 +30,8 @@ data class EncoderSettings(
     /** SRT latency (buffer against packet loss), milliseconds */
     val srtLatencyMs: Int = 500,
     val stabilization: Boolean = false,
+    /** phone camera: landscape (16:9, screen turns sideways), portrait (9:16) or auto (as the phone is held) */
+    val orientation: String = "landscape",
 ) {
     val mime: String get() = if (codec == "H265") "video/hevc" else "video/avc"
 
