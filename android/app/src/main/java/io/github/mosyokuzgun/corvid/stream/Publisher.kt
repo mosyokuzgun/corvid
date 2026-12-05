@@ -63,6 +63,7 @@ class Publisher(private val context: Context) : ConnectChecker {
     private var videoInput: VideoInput? = null
     private var audioInput: AudioInput? = null
     private var settings: EncoderSettings = EncoderSettings()
+    private var builtRotation = -1
 
     /** the encoder in use, e.g. "c2.qti.avc.encoder", and whether it is the hardware one */
     @Volatile var encoderName: String = ""
@@ -122,7 +123,9 @@ class Publisher(private val context: Context) : ConnectChecker {
 
     /** Builds the encoder for these settings; a running stream is stopped first. */
     fun configure(video: VideoInput, audio: AudioInput, e: EncoderSettings): String? {
-        if (stream != null && video == videoInput && audio == audioInput && e == settings) return null
+        // the picture's shape follows the screen's: turned sideways it must be built again
+        val rotation = if (video == VideoInput.USB) 0 else CameraHelper.getCameraOrientation(context)
+        if (stream != null && video == videoInput && audio == audioInput && e == settings && rotation == builtRotation) return null
         stop()
         stream?.let {
             if (it.isOnPreview) it.stopPreview()
@@ -144,7 +147,7 @@ class Publisher(private val context: Context) : ConnectChecker {
         if (e.codec == "H265") s.setVideoCodec(VideoCodec.H265)
         // the hardware encoder (or, if asked, the software one); sound: whichever AAC encoder exists
         s.forceCodecType(if (e.hardware) CodecUtil.CodecType.HARDWARE else CodecUtil.CodecType.SOFTWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
-        val rotation = if (video == VideoInput.USB) 0 else CameraHelper.getCameraOrientation(context)
+        builtRotation = rotation
         val ok = try {
             s.prepareVideo(e.width, e.height, e.videoKbps * 1000, e.fps, e.keyframeSeconds, rotation, e.profileId) &&
                 s.prepareAudio(e.sampleRate, e.stereo, e.audioKbps * 1000, e.echoCancel, e.noiseSuppress)

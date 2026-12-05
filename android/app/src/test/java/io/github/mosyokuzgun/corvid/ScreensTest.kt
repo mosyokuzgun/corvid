@@ -109,6 +109,15 @@ class ScreensTest {
     }
 
     @Test
+    @org.robolectric.annotation.Config(qualifiers = "w891dp-h411dp-land")
+    fun publishLandscape() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<CorvidApp>()
+        val vm = io.github.mosyokuzgun.corvid.ui.AppViewModel(app)
+        rule.setContent { CorvidTheme { io.github.mosyokuzgun.corvid.ui.PublishScreen(vm, PaddingValues()) } }
+        rule.onRoot().captureRoboImage("build/screens/publish-land.png")
+    }
+
+    @Test
     fun login() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<CorvidApp>()
         val vm = io.github.mosyokuzgun.corvid.ui.AppViewModel(app)

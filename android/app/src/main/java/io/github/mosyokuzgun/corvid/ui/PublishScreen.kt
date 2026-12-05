@@ -16,6 +16,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -283,10 +288,24 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
 
     if (landscape) {
         // full screen, like a camera: picture everywhere, controls on the side
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            Preview(publisher, state, video, granted, sending, Modifier.fillMaxSize())
+        // (kept clear of the navigation bar and the camera cutout)
+        Row(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
+        ) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                Preview(publisher, state, video, granted, sending, Modifier.fillMaxSize())
+                if (server != null) {
+                    ServerLine(
+                        server,
+                        Modifier.align(Alignment.BottomStart).padding(16.dp).background(Color(0xB3000000), RoundedCornerShape(10.dp)).padding(10.dp),
+                    )
+                }
+            }
             Column(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 16.dp, top = 16.dp, bottom = 16.dp),
+                Modifier.fillMaxHeight().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -294,12 +313,6 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
                 RecordButton(sending, controls)
                 FilledTonalIconButton(onClick = { sheet = "all" }, enabled = !sending) { Icon(Icons.Filled.Tune, contentDescription = "Kaynak ve hedef") }
                 FilledTonalIconButton(onClick = { editing = true }, enabled = !sending) { Icon(Icons.Filled.Settings, contentDescription = "Yayın ayarları") }
-            }
-            if (server != null) {
-                ServerLine(
-                    server,
-                    Modifier.align(Alignment.BottomStart).padding(16.dp).background(Color(0xB3000000), RoundedCornerShape(10.dp)).padding(10.dp),
-                )
             }
         }
     } else {
