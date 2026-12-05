@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -80,8 +81,7 @@ import io.github.mosyokuzgun.corvid.data.PublishTarget
 import io.github.mosyokuzgun.corvid.stream.AudioInput
 import io.github.mosyokuzgun.corvid.stream.PublishState
 import io.github.mosyokuzgun.corvid.stream.Publisher
-import io.github.mosyokuzgun.corvid.stream.QUALITIES
-import io.github.mosyokuzgun.corvid.stream.Quality
+import io.github.mosyokuzgun.corvid.stream.EncoderSettings
 import io.github.mosyokuzgun.corvid.stream.StreamService
 import io.github.mosyokuzgun.corvid.stream.VideoInput
 import kotlinx.coroutines.delay
@@ -168,7 +168,8 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
 
     var video by remember { mutableStateOf(VideoInput.valueOf(session.getString("video", VideoInput.CAMERA_BACK.name))) }
     var audio by remember { mutableStateOf(AudioInput.valueOf(session.getString("audio", AudioInput.AUTO.name))) }
-    var quality by remember { mutableStateOf(QUALITIES.firstOrNull { it.label == session.getString("quality", "") } ?: QUALITIES[2]) }
+    var enc by remember { mutableStateOf(EncoderSettings.decode(session.getString("encoder", ""))) }
+    var editing by remember { mutableStateOf(false) }
     var targets by remember { mutableStateOf<List<PublishTarget>>(emptyList()) }
     var target by remember { mutableStateOf(session.getString("target", MANUAL)) }
     var manual by remember { mutableStateOf(session.getString("url", "")) }
@@ -201,12 +202,12 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
 
     // the phone held upright sends an upright (9:16) picture, held sideways a 16:9 one
     val orientation = LocalConfiguration.current.orientation
-    LaunchedEffect(granted, video, audio, quality, orientation) {
+    LaunchedEffect(granted, video, audio, enc, orientation) {
         if (!granted || publisher.streaming) return@LaunchedEffect
-        error = publisher.configure(video, audio, quality) ?: ""
+        error = publisher.configure(video, audio, enc) ?: ""
         session.putString("video", video.name)
         session.putString("audio", audio.name)
-        session.putString("quality", quality.label)
+        session.putString("encoder", EncoderSettings.encode(enc))
         delay(800)
         publisher.readZoom()
     }
@@ -256,6 +257,14 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
         stop = { publisher.stop() },
     )
     val server = serverView(chosen, channelStatus, state)
+
+    if (editing) {
+        EncoderScreen(enc, video) {
+            enc = it
+            editing = false
+        }
+        return
+    }
     val landscape = orientation == Configuration.ORIENTATION_LANDSCAPE
 
     if (landscape) {
@@ -269,7 +278,8 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
             ) {
                 MuteButton(state, audio) { publisher.toggleMute() }
                 RecordButton(sending, controls)
-                FilledTonalIconButton(onClick = { sheet = "all" }, enabled = !sending) { Icon(Icons.Filled.Tune, contentDescription = "Ayarlar") }
+                FilledTonalIconButton(onClick = { sheet = "all" }, enabled = !sending) { Icon(Icons.Filled.Tune, contentDescription = "Kaynak ve hedef") }
+                FilledTonalIconButton(onClick = { editing = true }, enabled = !sending) { Icon(Icons.Filled.Settings, contentDescription = "Yayın ayarları") }
             }
             if (server != null) {
                 ServerLine(
@@ -313,18 +323,24 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
             Card {
                 SettingRow("Nereye", chosen?.label ?: if (manual.isNotBlank()) "Elle girilen adres" else "Seçilmedi", !sending) { sheet = "target" }
                 SettingRow("Görüntü", videoWord(video) + (if (state.usbDevice.isNotEmpty()) ", ${state.usbDevice}" else ""), !sending) { sheet = "video" }
-                SettingRow("Kalite", quality.label, !sending) { sheet = "quality" }
+                SettingRow("Video", enc.summary(), !sending) { editing = true }
                 SettingRow(
                     "Ses",
                     audioWord(audio) + when (state.audioDevice) {
                         "usb" -> ": kartın sesi"
                         "phone-fallback" -> if (state.usb == "open") ": kartta ses yok, telefon mikrofonu" else ""
                         else -> ""
-                    },
+                    } + (if (audio != AudioInput.NONE) "\n" + enc.audioSummary() else ""),
                     !sending,
                 ) { sheet = "audio" }
+                SettingRow(
+                    "Bağlantı",
+                    (if (enc.adaptive) "Otomatik bit hızı" else "Sabit bit hızı") + (if (url.startsWith("srt")) " · SRT gecikmesi ${enc.srtLatencyMs} ms" else ""),
+                    !sending,
+                ) { editing = true }
+                if (publisher.encoderName.isNotEmpty()) Muted("Kodlayıcı: ${publisher.encoderName}" + if (enc.hardware) " (donanım)" else " (yazılım)")
                 if (video != VideoInput.USB) {
-                    Muted("Telefonu yan tutarsanız yatay (16:9), dik tutarsanız dikey (9:16) yayın gider. Yön, yayın başlarken sabitlenir.")
+                    Muted("Telefonu yan tutarsanız yatay, dik tutarsanız dikey yayın gider. Yön, yayın başlarken sabitlenir.")
                 }
             }
         }
@@ -332,8 +348,8 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
 
     sheet?.let { which ->
         SettingsSheet(
-            which, video, audio, quality, targets, target, manual, corvid?.isAdmin == true,
-            onVideo = { video = it }, onAudio = { audio = it }, onQuality = { quality = it },
+            which, video, audio, targets, target, manual, corvid?.isAdmin == true,
+            onVideo = { video = it }, onAudio = { audio = it },
             onTarget = { target = it }, onManual = { manual = it },
             close = { sheet = null },
         )
@@ -576,14 +592,12 @@ private fun SettingsSheet(
     which: String,
     video: VideoInput,
     audio: AudioInput,
-    quality: Quality,
     targets: List<PublishTarget>,
     target: String,
     manual: String,
     isAdmin: Boolean,
     onVideo: (VideoInput) -> Unit,
     onAudio: (AudioInput) -> Unit,
-    onQuality: (Quality) -> Unit,
     onTarget: (String) -> Unit,
     onManual: (String) -> Unit,
     close: () -> Unit,
@@ -627,20 +641,6 @@ private fun SettingsSheet(
                 ).forEach { (v, d) ->
                     Option(videoWord(v), d, video == v) {
                         onVideo(v)
-                        if (!all) close()
-                    }
-                }
-            }
-            if (all || which == "quality") {
-                SectionTitle("Kalite")
-                QUALITIES.forEach { q ->
-                    val hint = when {
-                        q.kbps >= 4500 -> "İyi Wi-Fi ya da güçlü 4.5G"
-                        q.kbps >= 2000 -> "Ortalama mobil veri"
-                        else -> "Zayıf bağlantı"
-                    }
-                    Option(q.label, hint, quality == q) {
-                        onQuality(q)
                         if (!all) close()
                     }
                 }

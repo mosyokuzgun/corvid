@@ -95,6 +95,20 @@ class ScreensTest {
     }
 
     @Test
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h2200dp")
+    fun encoder() {
+        rule.setContent {
+            CorvidTheme {
+                io.github.mosyokuzgun.corvid.ui.EncoderScreen(
+                    io.github.mosyokuzgun.corvid.stream.EncoderSettings(videoKbps = 4500, fps = 60),
+                    io.github.mosyokuzgun.corvid.stream.VideoInput.CAMERA_BACK,
+                ) {}
+            }
+        }
+        rule.onRoot().captureRoboImage("build/screens/encoder.png")
+    }
+
+    @Test
     fun login() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<CorvidApp>()
         val vm = io.github.mosyokuzgun.corvid.ui.AppViewModel(app)

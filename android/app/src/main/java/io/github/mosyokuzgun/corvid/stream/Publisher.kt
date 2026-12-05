@@ -8,6 +8,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.SurfaceView
 import com.pedro.common.ConnectChecker
+import com.pedro.common.VideoCodec
+import com.pedro.encoder.utils.CodecUtil
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.audio.NoAudioSource
 import com.pedro.encoder.input.sources.video.Camera2Source
@@ -22,16 +24,6 @@ import kotlinx.coroutines.flow.update
 
 enum class VideoInput { CAMERA_BACK, CAMERA_FRONT, USB }
 enum class AudioInput { AUTO, PHONE, USB, NONE }
-
-data class Quality(val label: String, val width: Int, val height: Int, val kbps: Int, val fps: Int)
-
-val QUALITIES = listOf(
-    Quality("1080p · 6 Mbit/s", 1920, 1080, 6000, 30),
-    Quality("1080p · 4,5 Mbit/s", 1920, 1080, 4500, 30),
-    Quality("720p · 3 Mbit/s", 1280, 720, 3000, 30),
-    Quality("720p · 2 Mbit/s", 1280, 720, 2000, 30),
-    Quality("480p · 1 Mbit/s", 854, 480, 1000, 30),
-)
 
 data class PublishState(
     /** idle, connecting, live, retrying, failed */
@@ -70,7 +62,11 @@ class Publisher(private val context: Context) : ConnectChecker {
     private var stream: GenericStream? = null
     private var videoInput: VideoInput? = null
     private var audioInput: AudioInput? = null
-    private var quality: Quality = QUALITIES[2]
+    private var settings: EncoderSettings = EncoderSettings()
+
+    /** the encoder in use, e.g. "c2.qti.avc.encoder", and whether it is the hardware one */
+    @Volatile var encoderName: String = ""
+        private set
     private var url: String = ""
     private var surface: SurfaceView? = null
     private val adapter = BitrateAdapter { bitrate ->
@@ -125,8 +121,8 @@ class Publisher(private val context: Context) : ConnectChecker {
     }
 
     /** Builds the encoder for these settings; a running stream is stopped first. */
-    fun configure(video: VideoInput, audio: AudioInput, q: Quality): String? {
-        if (stream != null && video == videoInput && audio == audioInput && q == quality) return null
+    fun configure(video: VideoInput, audio: AudioInput, e: EncoderSettings): String? {
+        if (stream != null && video == videoInput && audio == audioInput && e == settings) return null
         stop()
         stream?.let {
             if (it.isOnPreview) it.stopPreview()
@@ -135,7 +131,7 @@ class Publisher(private val context: Context) : ConnectChecker {
         stream = null
         videoInput = video
         audioInput = audio
-        quality = q
+        settings = e
 
         val usbMic = usbAudio()
         val wantUsbMic = audio == AudioInput.USB || (audio == AudioInput.AUTO && video == VideoInput.USB)
@@ -145,21 +141,26 @@ class Publisher(private val context: Context) : ConnectChecker {
         }
         val s = GenericStream(context, this, videoSource(video), audioSource)
         s.getStreamClient().setReTries(1000)
+        if (e.codec == "H265") s.setVideoCodec(VideoCodec.H265)
+        // the hardware encoder (or, if asked, the software one); sound: whichever AAC encoder exists
+        s.forceCodecType(if (e.hardware) CodecUtil.CodecType.HARDWARE else CodecUtil.CodecType.SOFTWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
         val rotation = if (video == VideoInput.USB) 0 else CameraHelper.getCameraOrientation(context)
         val ok = try {
-            s.prepareVideo(q.width, q.height, q.kbps * 1000, q.fps, 2, rotation) &&
-                s.prepareAudio(48000, true, 128 * 1000)
-        } catch (e: Exception) {
+            s.prepareVideo(e.width, e.height, e.videoKbps * 1000, e.fps, e.keyframeSeconds, rotation, e.profileId) &&
+                s.prepareAudio(e.sampleRate, e.stereo, e.audioKbps * 1000, e.echoCancel, e.noiseSuppress)
+        } catch (ex: Exception) {
             stream = null
-            return e.message ?: "prepare failed"
+            return ex.message ?: "prepare failed"
         }
         if (!ok) {
             s.release()
-            return "Bu cihaz bu kaliteyi kodlayamıyor; daha düşük bir kalite seçin."
+            return if (e.hardware) "Telefonun donanım kodlayıcısı bu ayarı kabul etmedi. Çözünürlüğü, kare hızını ya da bit hızını düşürün; olmazsa H.264'e geçin."
+            else "Yazılım kodlayıcı bu ayarı kabul etmedi; daha düşük bir ayar seçin."
         }
         if (video == VideoInput.CAMERA_FRONT) (s.videoSource as? Camera2Source)?.switchCamera()
         stream = s
-        adapter.setMaxBitrate(q.kbps * 1000)
+        encoderName = videoEncoders(e.mime).firstOrNull { it.hardware == e.hardware }?.name ?: ""
+        adapter.setMaxBitrate(e.videoKbps * 1000)
         _state.update {
             it.copy(
                 usb = if (video == VideoInput.USB) "waiting" else "",
@@ -170,8 +171,8 @@ class Publisher(private val context: Context) : ConnectChecker {
                     wantUsbMic -> "phone-fallback"
                     else -> "phone"
                 },
-                maxKbps = q.kbps.toLong(),
-                targetKbps = q.kbps.toLong(),
+                maxKbps = e.videoKbps.toLong(),
+                targetKbps = e.videoKbps.toLong(),
                 muted = false,
                 torch = false,
                 zoom = 1f,
@@ -189,6 +190,15 @@ class Publisher(private val context: Context) : ConnectChecker {
             try {
                 s.startPreview(view, true)
                 _state.update { it.copy(preview = true) }
+                if (settings.stabilization) {
+                    main.postDelayed({
+                        try {
+                            val cam = camera()
+                            if (cam != null && cam.enableOpticalVideoStabilization() != true) cam.enableVideoStabilization()
+                        } catch (_: Exception) {
+                        }
+                    }, 800)
+                }
             } catch (_: Exception) {
             }
         }
@@ -256,6 +266,13 @@ class Publisher(private val context: Context) : ConnectChecker {
         if (s.isStreaming) return null
         url = address.trim()
         if (!url.startsWith("srt://") && !url.startsWith("rtmp://")) return "Adres srt:// ya da rtmp:// ile başlamalı."
+        if (url.startsWith("rtmp") && settings.codec == "H265") return "H.265 yalnızca SRT ile gönderilir. SRT adresi seçin ya da H.264'e geçin."
+        // SRT latency for this sender, in milliseconds
+        // (an address copied from elsewhere may carry FFmpeg's latency in microseconds: replaced)
+        if (url.startsWith("srt://")) {
+            url = url.replace(Regex("([?&])latency=[^&]*&?"), "$1").trimEnd('&', '?')
+            url += (if (url.contains('?')) "&" else "?") + "latency=" + settings.srtLatencyMs
+        }
         s.getStreamClient().resetDroppedVideoFrames()
         _state.update { it.copy(phase = "connecting", message = "", kbps = 0, since = 0, reconnects = 0, dropped = 0, targetKbps = it.maxKbps) }
         try {
@@ -305,7 +322,7 @@ class Publisher(private val context: Context) : ConnectChecker {
 
     override fun onNewBitrate(bitrate: Long) {
         val client = stream?.getStreamClient()
-        adapter.adaptBitrate(bitrate, client?.hasCongestion() == true)
+        if (settings.adaptive) adapter.adaptBitrate(bitrate, client?.hasCongestion() == true)
         _state.update { it.copy(kbps = bitrate / 1000, dropped = client?.getDroppedVideoFrames() ?: 0) }
     }
 
