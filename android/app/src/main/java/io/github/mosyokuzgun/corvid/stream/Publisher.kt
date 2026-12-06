@@ -124,8 +124,12 @@ class Publisher(private val context: Context) : ConnectChecker {
     /** Builds the encoder for these settings; a running stream is stopped first. */
     fun configure(video: VideoInput, audio: AudioInput, e: EncoderSettings): String? {
         // the picture's shape follows the screen's: turned sideways it must be built again
-        val rotation = if (video == VideoInput.USB) 0 else CameraHelper.getCameraOrientation(context)
-        if (stream != null && video == videoInput && audio == audioInput && e == settings && rotation == builtRotation) return null
+        val display = CameraHelper.getCameraOrientation(context)
+        // phone upright, picture landscape: a 16:9 band from the middle of the upright picture
+        val uprightLandscape = video != VideoInput.USB && e.orientation == "landscape" && (display == 90 || display == 270)
+        val rotation = if (video == VideoInput.USB || uprightLandscape) 0 else display
+        val key = display * 10 + if (uprightLandscape) 1 else 0
+        if (stream != null && video == videoInput && audio == audioInput && e == settings && key == builtRotation) return null
         stop()
         stream?.let {
             if (it.isOnPreview) it.stopPreview()
@@ -147,7 +151,7 @@ class Publisher(private val context: Context) : ConnectChecker {
         if (e.codec == "H265") s.setVideoCodec(VideoCodec.H265)
         // the hardware encoder (or, if asked, the software one); sound: whichever AAC encoder exists
         s.forceCodecType(if (e.hardware) CodecUtil.CodecType.HARDWARE else CodecUtil.CodecType.SOFTWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
-        builtRotation = rotation
+        builtRotation = key
         val ok = try {
             s.prepareVideo(e.width, e.height, e.videoKbps * 1000, e.fps, e.keyframeSeconds, rotation, e.profileId) &&
                 s.prepareAudio(e.sampleRate, e.stereo, e.audioKbps * 1000, e.echoCancel, e.noiseSuppress)
@@ -161,6 +165,13 @@ class Publisher(private val context: Context) : ConnectChecker {
             else "Yazılım kodlayıcı bu ayarı kabul etmedi; daha düşük bir ayar seçin."
         }
         if (video == VideoInput.CAMERA_FRONT) (s.videoSource as? Camera2Source)?.switchCamera()
+        if (uprightLandscape) {
+            val crop = cropUpright(s, e)
+            if (crop != null) {
+                s.release()
+                return crop
+            }
+        }
         stream = s
         encoderName = videoEncoders(e.mime).firstOrNull { it.hardware == e.hardware }?.name ?: ""
         adapter.setMaxBitrate(e.videoKbps * 1000)
@@ -212,6 +223,51 @@ class Publisher(private val context: Context) : ConnectChecker {
         val s = stream ?: return
         if (s.isOnPreview) s.stopPreview()
         _state.update { it.copy(preview = false) }
+    }
+
+    /**
+     * The upright picture drawn into a landscape frame: the camera is asked for a larger picture (so the
+     * band keeps its detail) and the picture is stretched vertically until its middle fills the frame
+     * at the right shape. The stretch goes into the camera layer's own matrix, which the library does
+     * not expose; null when done, otherwise the reason.
+     */
+    private fun cropUpright(s: GenericStream, e: EncoderSettings): String? {
+        // the camera's short side must cover the frame's width; above 30 fps cameras rarely go past 1080p
+        val (cw, ch) = listOf(1920 to 1080, 2560 to 1440, 3840 to 2160)
+            .filter { e.fps <= 30 || it.second <= 1080 }
+            .firstOrNull { it.second >= e.width } ?: (1920 to 1080)
+        try {
+            (s.videoSource as? Camera2Source)?.init(cw, ch, e.fps, 0)
+        } catch (_: Exception) {
+            // the size the encoder already asked for stays
+        }
+        val camW = maxOf(cw, ch).toFloat()
+        val camH = minOf(cw, ch).toFloat()
+        val stretch = (e.width.toFloat() / e.height) * (camW / camH)
+        return try {
+            val gl = s.getGlInterface()
+            val main = field(gl, "mainRender")
+            val camera = field(main, "cameraRender")
+            val scale = field(camera, "scaleMatrix") as FloatArray
+            android.opengl.Matrix.setIdentityM(scale, 0)
+            android.opengl.Matrix.scaleM(scale, 0, 1f, stretch, 1f)
+            camera.javaClass.getDeclaredMethod("update").apply { isAccessible = true }.invoke(camera)
+            null
+        } catch (ex: Exception) {
+            "Telefon dik tutulurken yatay görüntü hazırlanamadı (${ex.javaClass.simpleName}). Yayın ayarlarında Yön: \"Telefona göre\" seçip telefonu yan tutun."
+        }
+    }
+
+    private fun field(owner: Any, name: String): Any {
+        var c: Class<*>? = owner.javaClass
+        while (c != null) {
+            try {
+                return c.getDeclaredField(name).apply { isAccessible = true }.get(owner)!!
+            } catch (_: NoSuchFieldException) {
+                c = c.superclass
+            }
+        }
+        throw NoSuchFieldException(name)
     }
 
     fun switchCamera() {

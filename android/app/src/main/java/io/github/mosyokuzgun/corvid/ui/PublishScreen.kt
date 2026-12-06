@@ -253,8 +253,7 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
     val activity = context as? android.app.Activity
     DisposableEffect(enc.orientation, video, sending) {
         activity?.requestedOrientation = when {
-            video != VideoInput.USB && enc.orientation == "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            video != VideoInput.USB && enc.orientation == "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            video != VideoInput.USB && enc.orientation != "auto" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             sending -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -324,7 +323,7 @@ fun PublishScreen(vm: AppViewModel, padding: PaddingValues) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val upright = video != VideoInput.USB
+            val upright = video != VideoInput.USB && enc.orientation != "landscape"
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Preview(
                     publisher, state, video, granted, sending,

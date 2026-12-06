@@ -109,7 +109,7 @@ fun EncoderScreen(initial: EncoderSettings, video: VideoInput, onDone: (EncoderS
                         }
                     }
                     Muted(when (e.orientation) {
-                        "landscape" -> "Ekran yana döner; telefonu yan tutun. Telefonun otomatik döndürmesi kapalı olsa da yatay gider."
+                        "landscape" -> "Telefon dik tutulur, ekran dik kalır; görüntünün ortasındaki yatay bant (16:9) gönderilir. Daha geniş açı için \"Telefona göre\" seçip telefonu yan tutun."
                         "portrait" -> "Ekran dik kalır; dikey (9:16) yayın gider."
                         else -> "Yan tutarsanız yatay, dik tutarsanız dikey gider; yön yayın başlarken sabitlenir."
                     })

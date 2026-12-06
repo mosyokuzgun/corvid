@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.mosyokuzgun.corvid"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.5.2"
+        versionCode = 9
+        versionName = "1.5.3"
         // phones: 64 and 32 bit ARM (the USB camera library is native code)
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
