@@ -12,7 +12,13 @@ Corvid'i telefondan yönetmek ve telefonla Corvid'e yayın göndermek için. And
   ile Corvid'e SRT veya RTMP yayın. Kanalların ana kaynak ve yedek adresleri (anahtarıyla) listeden seçilir
   (yönetici hesabı); diğer hesaplarda adres elle girilir. Hat kaldırmazsa bit hızı kendisi düşer, bağlantı
   koparsa 5 sn'de bir yeniden dener. Ekran kapansa da yayın sürer (bildirimde "Durdur").
-  Telefon yan tutulursa yatay (16:9), dik tutulursa dikey (9:16) yayın gider.
+  Yön: yatay (16:9; telefon dik tutulur, görüntünün ortasındaki yatay bant gider), dikey (9:16) ya da
+  telefona göre.
+- **Yayın ayarları:** OBS'teki gibi elle: çözünürlük, kare hızı, Mbit/s olarak bit hızı, anahtar kare
+  aralığı, H.264/H.265, profil, donanım kodlayıcı (varsayılan) ya da yazılım; ses bit hızı, örnekleme,
+  yankı/gürültü giderme; otomatik bit hızı ve SRT gecikmesi.
+- **Ayarlar:** yedeğe geçiş süreleri, otomatik kontrol saatleri, yayın anahtarları, hesaplar, kanal ve yayın
+  hedefi ayarları, sunucu ve kanal günlükleri (anahtarlar gizli); geri kalanı uygulama içindeki panelde.
 - **Kontrol:** yayın öncesi otomatik kontrolün son sonucu, "Şimdi kontrol et".
 
 Hesap rolleri panelle aynı: "İzleyici" yalnızca görür.
@@ -20,8 +26,10 @@ Hesap rolleri panelle aynı: "İzleyici" yalnızca görür.
 ## Kurulum
 
 APK'yı telefona indirip açın; Android "bilinmeyen kaynaklardan yükleme" iznini sorar. Girişte sunucu olarak
-panelin adresini yazın (ör. `192.168.1.10:4501`). Panel HTTP ile çalıştığından uygulama düz HTTP'ye izin verir;
-ev/işyeri ağı dışından VPN ile bağlanın.
+panelin adresini yazın (ör. `192.168.1.10:4501`). Corvid v1.10 ve üstünde uygulama aynı porttan HTTPS ile
+bağlanır: ilk girişte sunucunun sertifika parmak izini gösterir (panelde Ayarlar → Sunucu'da da görünür),
+onaylandıktan sonra yalnızca o sertifikayla konuşur. Daha eski sürümlerde düz HTTP kullanılır.
+Uygulama kilidi (parmak izi / ekran kilidi), ekran görüntüsü engeli ve şifreli saklanan parola var.
 
 ## USB capture kart
 

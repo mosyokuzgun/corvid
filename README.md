@@ -3,14 +3,14 @@
 NVIDIA ekran kartıyla çalışan canlı yayın sunucusu: [datarhei Restreamer](https://github.com/datarhei/restreamer)
 üzerine yamalar. Ekran kartında kodlama (NVENC/NVDEC, `scale_cuda`, `overlay_cuda`), FFmpeg 9.0.2, kaynak
 kesilince yedek yayına ve bekleme görseline geçiş, hat kalitesi göstergesi, yayın öncesi otomatik kontrol,
-OBS paneli (`/ui/#/dock`) ve Türkçe arayüz.
+OBS paneli (`/ui/#/dock`), Android uygulaması (`android/`) ve Türkçe arayüz.
 
 ## Docker imajı
 
 Her `main` güncellemesinde GitHub Actions imajı derleyip GitHub Container Registry'ye koyar:
 
 ```bash
-docker pull ghcr.io/mosyokuzgun/corvid:latest      # ya da sürümle: ghcr.io/mosyokuzgun/corvid:1.9.2
+docker pull ghcr.io/mosyokuzgun/corvid:latest      # ya da sürümle: ghcr.io/mosyokuzgun/corvid:1.10.1
 ```
 
 Gerekenler: NVIDIA sürücüsü 560 veya üstü ve [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
@@ -35,7 +35,8 @@ Kurulu bir Corvid'i yeni sürüme geçirmek için güncelleme paketi (`corvid-v<
 - `build.sh` — kaynakları indirir, yamaları uygular, FFmpeg ve Corvid imajlarını derler
   (`TAG=...` ile imaj adı).
 - `paket/` — `temiz-kurulum.sh` (ilk kurulum / geçiş), `update.sh` (aynı konteynerde güncelleme), `BENIOKU.txt`.
-- `.github/workflows/docker.yml` — imajı derleyip `ghcr.io`'ya gönderir.
+- `android/` — Corvid'i telefondan yöneten ve telefonla yayın gönderen Android uygulaması.
+- `.github/workflows/` — `docker.yml` imajı derleyip `ghcr.io`'ya gönderir, `android.yml` APK'yı derler.
 
 Lisans: Apache License 2.0, temel aldığı datarhei projeleri gibi (`LICENSE`). datarhei ile bir bağı yoktur.
 
