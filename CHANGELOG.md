@@ -7,6 +7,14 @@ v1'den önceki sürümler "Paket 1–34" adıyla dağıtıldı.
 
 ---
 
+## v1.10.2 — 7 Aralık 2026
+
+- v1.10.1'in arayüzü yanlış derlenmişti: panel `/ui/` altında beyaz sayfa açıyordu. Arayüz düzgün
+  derlendi; içerik v1.10.1 ile aynı. Sunucu programı ve FFmpeg değişmedi, kurulum konteyneri yeniden
+  başlatmaz, yayınlar kesilmez.
+
+---
+
 ## v1.10.1 — 7 Aralık 2026
 
 **Yayın anahtarları kayıtlarda ve tanılama dosyasında gizli**

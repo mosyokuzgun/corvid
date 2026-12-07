@@ -1,4 +1,4 @@
-# Corvid v1.10.1
+# Corvid v1.10.2
 
 NVIDIA ekran kartıyla çalışan canlı yayın sunucusu: [datarhei Restreamer](https://github.com/datarhei/restreamer)
 üzerine yamalar. Ekran kartında kodlama (NVENC/NVDEC, `scale_cuda`, `overlay_cuda`), FFmpeg 9.0.2, kaynak
@@ -10,7 +10,7 @@ OBS paneli (`/ui/#/dock`), Android uygulaması (`android/`) ve Türkçe arayüz.
 Her `main` güncellemesinde GitHub Actions imajı derleyip GitHub Container Registry'ye koyar:
 
 ```bash
-docker pull ghcr.io/mosyokuzgun/corvid:latest      # ya da sürümle: ghcr.io/mosyokuzgun/corvid:1.10.1
+docker pull ghcr.io/mosyokuzgun/corvid:latest      # ya da sürümle: ghcr.io/mosyokuzgun/corvid:1.10.2
 ```
 
 Gerekenler: NVIDIA sürücüsü 560 veya üstü ve [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
