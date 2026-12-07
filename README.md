@@ -1,4 +1,4 @@
-# Corvid v1.10
+# Corvid v1.10.1
 
 NVIDIA ekran kartıyla çalışan canlı yayın sunucusu: [datarhei Restreamer](https://github.com/datarhei/restreamer)
 üzerine yamalar. Ekran kartında kodlama (NVENC/NVDEC, `scale_cuda`, `overlay_cuda`), FFmpeg 9.0.2, kaynak

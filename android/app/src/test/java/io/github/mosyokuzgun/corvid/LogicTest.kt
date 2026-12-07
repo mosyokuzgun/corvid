@@ -4,6 +4,7 @@ import com.pedro.common.UrlParser
 import io.github.mosyokuzgun.corvid.data.Api
 import io.github.mosyokuzgun.corvid.data.ProcState
 import io.github.mosyokuzgun.corvid.data.lineHealthKey
+import io.github.mosyokuzgun.corvid.data.maskSecrets
 import io.github.mosyokuzgun.corvid.data.onAirOf
 import io.github.mosyokuzgun.corvid.data.portOf
 import io.github.mosyokuzgun.corvid.data.progressOf
@@ -76,5 +77,17 @@ class LogicTest {
         assertEquals("http://192.168.1.5:4501", Api.normalizeBase("192.168.1.5:4501"))
         assertEquals("http://host:4501", Api.normalizeBase(" http://host:4501/ui/#/dock "))
         assertEquals("https://example.org", Api.normalizeBase("https://example.org/"))
+    }
+
+    @Test
+    fun masksKeysInLogLines() {
+        assertEquals("rtmps://b.rtmps.youtube.com/live2?backup=1/••••", maskSecrets("rtmps://b.rtmps.youtube.com/live2?backup=1/tefc-d62j-k27c"))
+        assertEquals("[fatal] Error opening output rtmp://127.0.0.1:36093/live2/••••: Connection reset by peer",
+            maskSecrets("[fatal] Error opening output rtmp://127.0.0.1:36093/live2/4681-6v2g-q2cv: Connection reset by peer"))
+        assertEquals("rtmp://localhost:1935/abc.stream?token=••••", maskSecrets("rtmp://localhost:1935/abc.stream?token=s3cret"))
+        assertEquals("rtmps://live-api-s.facebook.com:443/rtmp/••••", maskSecrets("rtmps://live-api-s.facebook.com:443/rtmp/FB-123-0-Abcd"))
+        assertEquals("http://admin:••••@localhost:8080/memfs/a.m3u8", maskSecrets("http://admin:k23ZJr@localhost:8080/memfs/a.m3u8"))
+        assertEquals("srt://h:6000?streamid=a.stream,mode:publish,token:••••", maskSecrets("srt://h:6000?streamid=a.stream,mode:publish,token:xyz"))
+        assertEquals("rtmp://10.20.0.5/live", maskSecrets("rtmp://10.20.0.5/live"))
     }
 }

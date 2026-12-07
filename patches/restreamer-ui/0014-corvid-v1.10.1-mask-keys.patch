@@ -1,0 +1,75 @@
+From 63367226b7b672bc7caeea5008eb7ddb46154be0 Mon Sep 17 00:00:00 2001
+From: Corvid <corvid@localhost>
+Date: Mon, 7 Dec 2026 15:29:43 +0300
+Subject: [PATCH] Fork: hide the stream key of YouTube's backup address and of
+ the local TLS relay in logs and diagnostics
+
+---
+ src/utils/secrets.js      | 12 +++++++++---
+ src/utils/secrets.test.js | 16 ++++++++++++++++
+ src/version.js            |  2 +-
+ 3 files changed, 26 insertions(+), 4 deletions(-)
+
+diff --git a/src/utils/secrets.js b/src/utils/secrets.js
+index 82aab5e..b2f06f5 100644
+--- a/src/utils/secrets.js
++++ b/src/utils/secrets.js
+@@ -23,10 +23,16 @@ const maskSecrets = (text) => {
+ 	out = out.replace(new RegExp(`([?&,;|:{\\\\](?:${names}))([=:])([^\\s&,;|'"}\\]\\\\]+)`, 'gi'), `$1$2${MASK}`);
+ 
+ 	// rtmp(s)://remote.host/app/STREAMKEY: at publishing services the last path element is the key.
+-	out = out.replace(/(rtmps?:\/\/)([^\s/'"?|\]]+)((?:\/[^\s/'"?|\]]+)*)\/([^\s/'"?|\]]+)/gi, (match, scheme, host, path, last) => {
++	// Also after a query ("live2?backup=1/KEY", YouTube's backup address) and through the local
++	// TLS relay ("rtmp://127.0.0.1:36093/live2/KEY"); only the own server's "name.stream" stays.
++	out = out.replace(/(rtmps?:\/\/)([^\s/'"?|\]]+)((?:\/[^\s/'"|\]]+)*)\/([^\s/'"?|\]:]+)/gi, (match, scheme, host, path, last) => {
+ 		const hostname = host.replace(/^[^@]*@/, '').replace(/:\d+$/, '');
+-		if (LOCAL.test(hostname) || path.length === 0) {
+-			// Own server ("/name.stream") or no application path: nothing secret in the path.
++		if (path.length === 0 || last === MASK) {
++			// no application path: nothing secret in the path
++			return match;
++		}
++		if (LOCAL.test(hostname) && /\.stream$/i.test(last)) {
++			// own server: the stream's name
+ 			return match;
+ 		}
+ 		return `${scheme}${host}${path}/${MASK}`;
+diff --git a/src/utils/secrets.test.js b/src/utils/secrets.test.js
+index 4ac76d3..387b3bb 100644
+--- a/src/utils/secrets.test.js
++++ b/src/utils/secrets.test.js
+@@ -41,3 +41,19 @@ test('masks the storage password of the own server, also escaped inside an optio
+ 	expect(out).toContain('http\\\\://admin\\\\:••••@localhost');
+ 	expect(out).toContain('http://admin:••••@localhost:18080/memfs/a.m3u8');
+ });
++
++test('masks the key of the YouTube backup address, after the query', () => {
++	const out = maskSecrets('rtmps://b.rtmps.youtube.com/live2?backup=1/tefc-d62j-k27c-xvz1-cwwd');
++	expect(out).toBe('rtmps://b.rtmps.youtube.com/live2?backup=1/••••');
++	expect(maskSecrets("tee:[f=flv]rtmps://a.rtmps.youtube.com/live2/k7m2|[f=flv]rtmps://b.rtmps.youtube.com/live2?backup=1/k7m2")).not.toContain('k7m2');
++});
++
++test('masks the key going through the local TLS relay', () => {
++	const line = '[fatal] Error opening output rtmp://127.0.0.1:36093/live2/4681-6v2g-q2cv-carg-ftbx: Connection reset by peer';
++	expect(maskSecrets(line)).toBe('[fatal] Error opening output rtmp://127.0.0.1:36093/live2/••••: Connection reset by peer');
++	expect(maskSecrets('rtmp://127.0.0.1:36093/live2/4681-6v2g-q2cv-carg-ftbx.')).not.toContain('4681');
++});
++
++test('keeps the own server stream name with an application path', () => {
++	expect(maskSecrets('rtmp://localhost:1935/live/abc.stream?token=x')).toBe('rtmp://localhost:1935/live/abc.stream?token=••••');
++});
+diff --git a/src/version.js b/src/version.js
+index ba87b23..1e5d47f 100644
+--- a/src/version.js
++++ b/src/version.js
+@@ -5,6 +5,6 @@ const FFmpeg = '^5.1.0 || ^6.1.0 || ^7.0.0 || ^8.0.0 || ^9.0.0';
+ const UI = pkg.bundle ? pkg.bundle : pkg.name + ' v' + pkg.version;
+ const Version = pkg.version;
+ // Corvid's version (fork), see BENIOKU.txt.
+-const Release = '1.10';
++const Release = '1.10.1';
+ 
+ export { Core, FFmpeg, UI, Version, Release };
+-- 
+2.43.0
+

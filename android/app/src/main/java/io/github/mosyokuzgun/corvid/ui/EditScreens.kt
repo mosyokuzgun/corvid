@@ -61,6 +61,7 @@ import io.github.mosyokuzgun.corvid.data.channelInfo
 import io.github.mosyokuzgun.corvid.data.channelLog
 import io.github.mosyokuzgun.corvid.data.deleteEgress
 import io.github.mosyokuzgun.corvid.data.egressInfo
+import io.github.mosyokuzgun.corvid.data.maskSecrets
 import io.github.mosyokuzgun.corvid.data.renameEgress
 import io.github.mosyokuzgun.corvid.data.replaceSlate
 import io.github.mosyokuzgun.corvid.data.serverLog
@@ -331,13 +332,13 @@ fun LogScreen(corvid: Corvid, channel: Channel?, back: () -> Unit) {
     LaunchedEffect(tick) {
         try {
             lines = if (channel != null) {
-                corvid.channelLog(channel).map { (what, l: LogLine) -> "${timeFormat.format(Date(l.time * 1000))}  $what" to l.text }
+                corvid.channelLog(channel).map { (what, l: LogLine) -> "${timeFormat.format(Date(l.time * 1000))}  $what" to maskSecrets(l.text) }
             } else {
                 corvid.serverLog().map { line ->
                     val ts = Regex("ts=(\\S+)").find(line)?.groupValues?.get(1) ?: ""
                     val msg = Regex("msg=\"([^\"]*)\"").find(line)?.groupValues?.get(1) ?: line
                     val level = Regex("level=(\\S+)").find(line)?.groupValues?.get(1) ?: ""
-                    "$ts  $level" to (msg + Regex("(id|error)=\"([^\"]*)\"").findAll(line).joinToString("") { "  ${it.groupValues[1]}: ${it.groupValues[2]}" })
+                    "$ts  $level" to maskSecrets(msg + Regex("(id|error)=\"([^\"]*)\"").findAll(line).joinToString("") { "  ${it.groupValues[1]}: ${it.groupValues[2]}" })
                 }
             }
             error = ""

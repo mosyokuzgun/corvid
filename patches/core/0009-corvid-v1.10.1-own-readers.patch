@@ -1,0 +1,174 @@
+From e0152c26d92c735acbf0e973542e88915b0a2b7d Mon Sep 17 00:00:00 2001
+From: Corvid <corvid@localhost>
+Date: Mon, 7 Dec 2026 15:29:39 +0300
+Subject: [PATCH] Fork: the server's own processes read protected players
+ (snapshot of a channel with a viewer code)
+
+---
+ http/server.go          |  8 ++++++-
+ http/viewerkeys.go      | 34 ++++++++++++++++++++++++---
+ http/viewerkeys_test.go | 51 ++++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 88 insertions(+), 5 deletions(-)
+
+diff --git a/http/server.go b/http/server.go
+index 393ddfd..6c3c10d 100644
+--- a/http/server.go
++++ b/http/server.go
+@@ -135,6 +135,8 @@ type server struct {
+ 	users    *users.Store
+ 	restream restream.Restreamer
+ 	tickets  *tickets
++	// viewerMetadataFunc replaces the channels' metadata (tests)
++	viewerMetadataFunc func() interface{}
+ 
+ 	lineHealth *linehealth.Monitor
+ 	selftest   *selftest.Tester
+@@ -420,7 +422,11 @@ func NewServer(config Config) (Server, error) {
+ 	// Fork: viewer codes for the players of the channels (see viewerkeys.go).
+ 	for _, filesystem := range s.filesystems {
+ 		if filesystem.Mountpoint == "/memfs" {
+-			s.router.Pre(s.viewerGate(filesystem.Mountpoint))
++			username, password := "", ""
++			if filesystem.EnableAuth {
++				username, password = filesystem.Username, filesystem.Password
++			}
++			s.router.Pre(s.viewerGate(filesystem.Mountpoint, ownReader(username, password)))
+ 		}
+ 	}
+ 
+diff --git a/http/viewerkeys.go b/http/viewerkeys.go
+index ae57790..19bc5d1 100644
+--- a/http/viewerkeys.go
++++ b/http/viewerkeys.go
+@@ -18,6 +18,7 @@ import (
+ 	"crypto/sha256"
+ 	"crypto/subtle"
+ 	"encoding/hex"
++	"net"
+ 	"net/http"
+ 	"regexp"
+ 	"strconv"
+@@ -77,6 +78,9 @@ func (t *tickets) valid(ticket string, now time.Time) bool {
+ 
+ // viewerMetadata is the UI's system metadata, nil if there is none.
+ func (s *server) viewerMetadata() interface{} {
++	if s.viewerMetadataFunc != nil {
++		return s.viewerMetadataFunc()
++	}
+ 	if s.restream == nil {
+ 		return nil
+ 	}
+@@ -109,9 +113,33 @@ func viewerCodeAllowed(metadata interface{}, code, channel string, now time.Time
+ 	return wk != "" && subtle.ConstantTimeCompare([]byte(wk), []byte(code)) == 1
+ }
+ 
++// ownReader tells the server's own readers apart: its FFmpeg processes (the snapshot of the
++// channel's picture) read the memfs from inside the container, over the loopback address,
++// with the storage's user and password. FFmpeg sends the password only after a 401, so the
++// loopback address is what counts; published ports reach the container from other
++// addresses (Docker's bridge), never from its loopback. The request's own address is used,
++// not the X-Forwarded-For header a client could set.
++func ownReader(username, password string) func(*http.Request) bool {
++	return func(req *http.Request) bool {
++		host, _, err := net.SplitHostPort(req.RemoteAddr)
++		if err == nil {
++			if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
++				return true
++			}
++		}
++		if username == "" || password == "" {
++			return false
++		}
++		u, p, ok := req.BasicAuth()
++		return ok && subtle.ConstantTimeCompare([]byte(u), []byte(username)) == 1 &&
++			subtle.ConstantTimeCompare([]byte(p), []byte(password)) == 1
++	}
++}
++
+ // viewerGate checks viewer codes in memfs paths and takes them out of the path (a Pre
+-// middleware: before routing and caching).
+-func (s *server) viewerGate(mount string) echo.MiddlewareFunc {
++// middleware: before routing and caching). own (may be nil) lets the server's own processes
++// read protected players without a code.
++func (s *server) viewerGate(mount string, own func(*http.Request) bool) echo.MiddlewareFunc {
+ 	prefix := strings.TrimSuffix(mount, "/") + "/"
+ 	return func(next echo.HandlerFunc) echo.HandlerFunc {
+ 		return func(c echo.Context) error {
+@@ -138,7 +166,7 @@ func (s *server) viewerGate(mount string) echo.MiddlewareFunc {
+ 			}
+ 
+ 			if read {
+-				if channel := channelOfFile.FindString(rest); channel != "" && protectedPlayer(s.viewerMetadata(), channel) {
++				if channel := channelOfFile.FindString(rest); channel != "" && protectedPlayer(s.viewerMetadata(), channel) && (own == nil || !own(req)) {
+ 					return echo.NewHTTPError(http.StatusForbidden, "This player needs a viewer code.")
+ 				}
+ 			}
+diff --git a/http/viewerkeys_test.go b/http/viewerkeys_test.go
+index 037535d..cc52425 100644
+--- a/http/viewerkeys_test.go
++++ b/http/viewerkeys_test.go
+@@ -69,7 +69,7 @@ func TestViewerGate(t *testing.T) {
+ 	ticket, _ := s.tickets.issue(time.Now(), time.Hour)
+ 	e := echo.New()
+ 	served := ""
+-	handler := s.viewerGate("/memfs")(func(c echo.Context) error {
++	handler := s.viewerGate("/memfs", nil)(func(c echo.Context) error {
+ 		served = c.Request().URL.Path
+ 		return c.NoContent(http.StatusOK)
+ 	})
+@@ -108,3 +108,52 @@ func TestViewerGate(t *testing.T) {
+ 		t.Fatalf("other path: %d", code)
+ 	}
+ }
++
++func TestViewerGateOwnProcesses(t *testing.T) {
++	s := &server{tickets: newTickets()}
++	s.viewerMetadataFunc = func() interface{} {
++		return map[string]interface{}{"protectedPlayers": []interface{}{ch}}
++	}
++	e := echo.New()
++	handler := s.viewerGate("/memfs", ownReader("admin", "k23ZJr"))(func(c echo.Context) error {
++		return c.NoContent(http.StatusOK)
++	})
++	run := func(from, user, pass, forwarded string) int {
++		req := httptest.NewRequest("GET", "/memfs/"+ch+".m3u8", nil)
++		req.RemoteAddr = from
++		if user != "" {
++			req.SetBasicAuth(user, pass)
++		}
++		if forwarded != "" {
++			req.Header.Set("X-Forwarded-For", forwarded)
++			req.Header.Set("X-Real-Ip", forwarded)
++		}
++		rec := httptest.NewRecorder()
++		if err := handler(e.NewContext(req, rec)); err != nil {
++			if he, ok := err.(*echo.HTTPError); ok {
++				return he.Code
++			}
++			return 500
++		}
++		return rec.Code
++	}
++	if code := run("172.24.0.26:50000", "", "", ""); code != 403 {
++		t.Fatalf("a viewer without a code: %d", code)
++	}
++	if code := run("172.24.0.26:50000", "admin", "wrong", ""); code != 403 {
++		t.Fatalf("a wrong password: %d", code)
++	}
++	if code := run("172.18.0.1:50000", "", "", "127.0.0.1"); code != 403 {
++		t.Fatalf("a client claiming to be local: %d", code)
++	}
++	// the snapshot and the other FFmpeg processes of the server itself
++	if code := run("127.0.0.1:41000", "", "", ""); code != 200 {
++		t.Fatalf("own process: %d", code)
++	}
++	if code := run("[::1]:41000", "", "", ""); code != 200 {
++		t.Fatalf("own process over IPv6: %d", code)
++	}
++	if code := run("172.24.0.26:50000", "admin", "k23ZJr", ""); code != 200 {
++		t.Fatalf("the storage password: %d", code)
++	}
++}
+-- 
+2.43.0
+

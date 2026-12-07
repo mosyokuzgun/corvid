@@ -7,6 +7,21 @@ v1'den önceki sürümler "Paket 1–34" adıyla dağıtıldı.
 
 ---
 
+## v1.10.1 — 7 Aralık 2026
+
+**Yayın anahtarları kayıtlarda ve tanılama dosyasında gizli**
+- YouTube'un yedek adresindeki anahtar (`live2?backup=1/...`) ve RTMPS yayınlarının sunucu içindeki
+  aracısından geçen adreslerdeki anahtar (`rtmp://127.0.0.1:.../live2/...`) artık kayıtlarda, komut
+  görünümünde ve "Tanılama dosyası"nda `••••` olarak görünür. Önceki sürümlerden alınmış kayıtları
+  paylaştıysanız o yayınların anahtarlarını yenileyin.
+
+**İzleyici kodlu kanalın küçük resmi yeniden güncellenir**
+- Oynatıcısına izleyici kodu konan kanalda Corvid'in kendi küçük resim süreci de engelleniyordu
+  ("403 Forbidden"), kanal resmi eski kalıyordu (v1.5'ten beri). Sunucunun kendi süreçleri artık
+  kodsuz okuyabilir; dışarıdan izleyenler için kod istenmeye devam eder.
+
+---
+
 ## v1.10 — 1 Aralık 2026
 
 **Android uygulaması için şifreli bağlantı, aynı portta**

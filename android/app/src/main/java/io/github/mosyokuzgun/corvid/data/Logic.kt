@@ -200,3 +200,32 @@ fun recordAuto(record: JsonElement?): Boolean {
 }
 
 fun JsonElement?.listOfStrings(): List<String> = arr().mapNotNull { (it as? JsonPrimitive)?.content }
+
+private const val MASK = "••••"
+private val LOCAL_HOST = Regex("^(localhost|127\\.0\\.0\\.1|\\[::1])$", RegexOption.IGNORE_CASE)
+private val SECRET_PARAMS = listOf("token", "passphrase", "password", "pass", "key", "streamkey", "stream_key", "secret", "auth", "signature", "sig")
+private val USER_PASS = Regex("([a-z][a-z0-9+.-]*(?:\\\\*)://[^\\s/:@'\"\\\\]+)(\\\\*):([^\\s/@'\"\\\\]+)@", RegexOption.IGNORE_CASE)
+private val SECRET_PARAM = Regex("([?&,;|:{\\\\](?:${SECRET_PARAMS.joinToString("|")}))([=:])([^\\s&,;|'\"}\\]\\\\]+)", RegexOption.IGNORE_CASE)
+private val RTMP_KEY = Regex("(rtmps?://)([^\\s/'\"?|\\]]+)((?:/[^\\s/'\"|\\]]+)*)/([^\\s/'\"?|\\]:]+)", RegexOption.IGNORE_CASE)
+
+/**
+ * Hides keys and passwords in log lines shown on screen, as the panel does: user:password@,
+ * ?token= and SRT streamid tokens, and the stream key at the end of a publishing service's
+ * address (also YouTube's backup address and the local TLS relay); the own server's
+ * "name.stream" stays.
+ */
+fun maskSecrets(text: String): String {
+    if (text.isEmpty()) return text
+    var out = USER_PASS.replace(text) { "${it.groupValues[1]}${it.groupValues[2]}:$MASK@" }
+    out = SECRET_PARAM.replace(out) { "${it.groupValues[1]}${it.groupValues[2]}$MASK" }
+    out = RTMP_KEY.replace(out) { m ->
+        val (scheme, host, path, last) = m.destructured
+        val hostname = host.replace(Regex("^[^@]*@"), "").replace(Regex(":\\d+$"), "")
+        when {
+            path.isEmpty() || last == MASK -> m.value
+            LOCAL_HOST.matches(hostname) && last.endsWith(".stream", ignoreCase = true) -> m.value
+            else -> "$scheme$host$path/$MASK"
+        }
+    }
+    return out
+}

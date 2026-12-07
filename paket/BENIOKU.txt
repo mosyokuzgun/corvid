@@ -1,13 +1,16 @@
-Corvid v1.10
-============
+Corvid v1.10.1
+==============
 
 BU GÜNCELLEMEYİ KURMAK (Corvid zaten kuruluysa):
-  Arşivi sunucuya kopyalayın (ör. ~/corvid.rar), sonra:
+  Arşivi sunucuya kopyalayın (ör. ~/corvid-v1.10.1.zip), sonra:
 
     sudo mkdir -p /opt/corvid/paket
-    sudo unrar x -o+ ~/corvid.rar /opt/corvid/paket/
+    sudo unzip -o ~/corvid-v1.10.1.zip -d /opt/corvid/paket/
     sudo bash "$(sudo find /opt/corvid/paket -name update.sh | head -n 1)"
-    sudo rm -rf /opt/corvid/paket ~/corvid.rar
+    sudo rm -rf /opt/corvid/paket ~/corvid-v1.10.1.zip
+
+  (unzip yoksa: sudo apt install -y unzip. Arşivi rar olarak taşıdıysanız ikinci satır yerine:
+   sudo unrar x -o+ ~/corvid.rar /opt/corvid/paket/)
 
   Paket ev klasörüne değil /opt/corvid/paket'e açılır ve kurulumdan sonra silinir. update.sh
   kendini /opt/corvid/update.sh olarak saklar (yalnızca root okuyup çalıştırabilir); geri alma
