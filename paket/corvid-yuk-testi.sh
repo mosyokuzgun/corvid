@@ -68,7 +68,7 @@ load_test() {
         ffmpeg_in -f lavfi -i "testsrc2=s=1920x1080:r=30,noise=alls=12:allf=t+u" \
             -f lavfi -i "sine=f=440:r=48000" -t 20 -shortest \
             -c:v libx264 -preset veryfast -b:v 6M -maxrate 6M -bufsize 12M -g 60 -pix_fmt yuv420p \
-            -c:a aac -b:a 128k -y /t/klip.mp4 || die "deneme görüntüsü yapılamadı"
+            -c:a aac -b:a 128k -y /t/klip.mp4 2>/dev/null || die "deneme görüntüsü yapılamadı"
     fi
 
     {
